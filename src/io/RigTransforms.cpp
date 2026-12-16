@@ -22,9 +22,10 @@ void rotate(QMatrix4x4& matrix,const QJsonValue& value){
     if(r.isEmpty())return;
     const QString axis=r.value("axis").toString();
     const float degrees=float(r.value("degrees").toDouble());
-    if(axis=="x")matrix.rotate(degrees,1,0,0);
-    else if(axis=="y")matrix.rotate(degrees,0,1,0);
-    else if(axis=="z")matrix.rotate(degrees,0,0,1);
+    if(r.value("axis").isArray())matrix.rotate(degrees,vector(r.value("axis")));
+    else if(axis=="x"||axis=="-x")matrix.rotate(axis=="-x"?-degrees:degrees,1,0,0);
+    else if(axis=="y"||axis=="-y")matrix.rotate(axis=="-y"?-degrees:degrees,0,1,0);
+    else if(axis=="z"||axis=="-z")matrix.rotate(axis=="-z"?-degrees:degrees,0,0,1);
 }
 void aboutPivot(QMatrix4x4& world,const QJsonObject& rotation,const QJsonValue& pivot){
     if(rotation.isEmpty())return;
@@ -55,17 +56,20 @@ QMatrix4x4 mechanismTransform(const QString& id,const QString& role,
 }
 // Follows Java AnimatedComponentRenderer.renderSubtree, DrivenRotation and
 // SliderCrankSolver: parent * [mechanism] * T(model_offset) * T(translation)
-// * pivot/static rotation * pivot/driven rotation.
+// * pivot/static rotation * pivot/driven rotation * T(progress) * Rx * Ry * Rz.
+// Item-local display rotation/scale belong to the draw only, not child poses.
 // Do not substitute independent sine animations for a constrained rod.
 bool RigTransforms::evaluate(const QString& machine,const QJsonObject& manifest,
                              const QJsonObject& scene,const QMap<QString,double>& physicalAngles,
                              bool running,bool overloaded,bool worn,int wearStage,
-                             RigPose& result,QString& error){
+                             RigPose& result,QString& error,
+                             const QMap<QString,double>& physicalScalars,
+                             const QMap<QString,QString>& physicalItems){
     RigPose computed;
     QJsonObject bound=manifest;
     bound["_studio_machine"]=machine;
     const auto sampled=VisualContract::sample(bound,scene,physicalAngles,
-                                               running,overloaded,worn,wearStage,error);
+                                               running,overloaded,worn,wearStage,error,physicalScalars,physicalItems);
     if(!error.isEmpty())return false;
     const auto definitions=scene.value("components").toObject(),
           sampledParts=sampled.value("components").toObject(),
@@ -107,7 +111,28 @@ bool RigTransforms::evaluate(const QString& machine,const QJsonObject& manifest,
         }
         aboutPivot(world,definition.value("static_rotation").toObject(),definition.value("pivot"));
         aboutPivot(world,evaluated.value("rotation").toObject(),definition.value("pivot"));
+        const auto progress=evaluated.value("progress_transform").toObject();
+        if(!progress.isEmpty()){
+            translate(world,progress.value("position"));
+            const auto degrees=vector(progress.value("rotation"));
+            // DrivenProgress: T(position) * Rx * Ry * Rz, AFTER the existing
+            // component mechanical transforms. Do not reapply the pivot here.
+            world.rotate(degrees.x(),1,0,0);
+            world.rotate(degrees.y(),0,1,0);
+            world.rotate(degrees.z(),0,0,1);
+        }
         RigComponentPose pose;
+        if(definition.contains("item")){
+            const auto item=definition.value("item").toObject();
+            pose.itemSource=evaluated.value("item_source").toString();
+            pose.previewItem=evaluated.value("preview_item").toString();
+            const auto rotation=item.value("rotation").toArray();
+            for(int axis=0;axis<3;++axis){
+                const float degrees=rotation.size()==3?float(rotation[axis].toDouble()):0.f;
+                pose.itemLocal.rotate(degrees,axis==0?1.f:0.f,axis==1?1.f:0.f,axis==2?1.f:0.f);
+            }
+            pose.itemLocal.scale(float(item.value("scale").toDouble(1)));
+        }
         pose.visible=visible;
         pose.modelId=evaluated.value("model").toString().toStdString();
         pose.world=world;

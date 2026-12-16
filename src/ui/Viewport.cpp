@@ -124,11 +124,16 @@ void Viewport::frameRig(){
     bool found=false;
     for(const auto& [name,part]:rigPose_.components){
         Q_UNUSED(name);
-        if(!part.visible || part.modelId.empty())continue;
-        const auto model=rigSourceMeshes_.find(part.modelId);
+        if(!part.visible)continue;
+        const bool item=!part.itemSource.isEmpty();
+        if(item&&part.previewItem.isEmpty())continue;
+        const auto key=item?"__item/"+name:part.modelId;
+        if(key.empty())continue;
+        const auto model=rigSourceMeshes_.find(key);
         if(model==rigSourceMeshes_.end())continue;
+        const QMatrix4x4 transform=item?part.world*part.itemLocal:part.world;
         for(const Vertex& vertex:model->second.triangles){
-            const QVector3D v=part.world.map(QVector3D(vertex.x,vertex.y,vertex.z));
+            const QVector3D v=transform.map(QVector3D(vertex.x,vertex.y,vertex.z));
             low.setX(std::min(low.x(),v.x()));low.setY(std::min(low.y(),v.y()));low.setZ(std::min(low.z(),v.z()));
             high.setX(std::max(high.x(),v.x()));high.setY(std::max(high.y(),v.y()));high.setZ(std::max(high.z(),v.z()));
             found=true;
@@ -137,8 +142,13 @@ void Viewport::frameRig(){
     if(!found)return; // Missing model dependencies are shown by the dialog.
     target_=(low+high)*0.5f;
     const QVector3D extent=high-low;
-    const double diameter=std::max(1.,double(extent.length()));
-    distance_=std::max(2.7,diameter*1.55);
+    // Fit the actual mesh, including small item visuals, rather than imposing
+    // a one-block minimum that makes a workpiece nearly invisible.
+    const double radius=std::max(1e-4,double(extent.length())*.5);
+    const double aspect=double(std::max(1,width()))/std::max(1,height());
+    const double halfAngle=std::atan(std::tan(46.0*3.14159265358979323846/360.0)*std::min(1.,aspect));
+    const double fit=cameraPreset_==0?radius/std::sin(halfAngle):radius/(.55*std::min(1.,aspect));
+    distance_=std::max(.05+radius,fit*1.18);
     update();
 }
 void Viewport::invalidateTextures(){
@@ -267,7 +277,7 @@ void Viewport::updateHud(){
         .arg(tool,camera,QString::number(gridStep_,'g',3),QString::number(workPlane_,'f',2),rigVisible_?"ANIMATE":"MODEL"));
     hud_->adjustSize();
     help_->setText(rigVisible_
-        ? "ANIMATE: select model part in Outliner   ·   bind it to a joint   ·   choose pivot   ·   scrub shaft angle below"
+        ? "ANIMATE: select component / edit mechanical motion or item-progress keys / Frame rig fits the preview"
         : activeTool_=='b'
             ? "Click-drag grid: draw cuboid   ·   Scroll: zoom   ·   Right-drag: pan"
             : "Click: select   ·   RGB: axis   ·   Color squares: plane   ·   White center: free/uniform   ·   Scroll: zoom");
@@ -455,8 +465,10 @@ void Viewport::paintGL(){
     };
     if(rigVisible_)for(const auto& [id,pose]:rigPose_.components){
         Q_UNUSED(id);
-        if(!pose.visible||pose.modelId.empty())continue;
-        drawRigMesh(pose.modelId,pose.world,pose.renderLayer,0.0f);
+        if(!pose.visible)continue;
+        if(!pose.itemSource.isEmpty()){
+            if(!pose.previewItem.isEmpty())drawRigMesh("__item/"+id,pose.world*pose.itemLocal,"cutout",0.0f);
+        }else if(!pose.modelId.empty())drawRigMesh(pose.modelId,pose.world,pose.renderLayer,0.0f);
     }
     QMatrix4x4 beltFrame;beltFrame.setToIdentity();
     if(rigVisible_)for(const auto& [id,distance]:rigPose_.beltDistanceBlocks){

@@ -143,7 +143,9 @@ void MainWindow::buildUI(){
     sceneRow->addWidget(sceneInfo_);
     auto* frame=new QPushButton("Frame  F",sceneHeader);
     frame->setToolTip("Fit entire machine into the viewport (F)");
-    connect(frame,&QPushButton::clicked,viewport_,&Viewport::resetCamera);
+    connect(frame,&QPushButton::clicked,this,[this](){
+        if(animateWorkspace_)viewport_->frameRig();else viewport_->resetCamera();
+    });
     sceneRow->addWidget(frame);
     canvasLayout->addWidget(sceneHeader);
 
@@ -177,6 +179,8 @@ void MainWindow::buildUI(){
     splitter->setStretchFactor(2,1);
     connect(animationPanel_,&AnimationWorkspace::animationChanged,this,
             [this](const QJsonObject& visual){
+        if(loadedJson_.value("visualRuntime").toObject()==visual)return;
+        snapshot();
         loadedJson_["visualRuntime"]=visual;
         dirty_=true;
         updateTitle();
@@ -733,10 +737,14 @@ void MainWindow::createMenus(){
         }
         VisualRuntimeDialog dialog(loadedJson_.value("visualRuntime").toObject(),this);
         if(dialog.exec()!=QDialog::Accepted)return;
-        QJsonObject updated=dialog.metadata();
         const auto previous=loadedJson_.value("visualRuntime").toObject();
-        if(previous.contains("assetSource")&&!updated.contains("assetSource"))
-            updated["assetSource"]=previous.value("assetSource");
+        QJsonObject updated=previous;
+        const auto edited=dialog.metadata();
+        // The raw JSON dialog edits the pair, not preview-only item choices or
+        // external asset references. Preserve that metadata and one history.
+        for(auto it=edited.begin();it!=edited.end();++it)updated[it.key()]=it.value();
+        if(updated==previous)return;
+        snapshot();
         loadedJson_["visualRuntime"]=updated;
         animationPanel_->setProject(project_,updated);
         dirty_=true;updateTitle();
@@ -1122,7 +1130,7 @@ void MainWindow::setSelected(int index){
     refreshPartTree();refreshInspector();refreshScene();
 }
 void MainWindow::snapshot(){
-    undo_.push_back(project_);
+    undo_.push_back({project_,loadedJson_});
     if(undo_.size()>80)undo_.erase(undo_.begin());
     redo_.clear();
 }
@@ -1133,14 +1141,20 @@ void MainWindow::commitChanged(){
 }
 void MainWindow::undo(){
     if(undo_.empty())return;
-    redo_.push_back(project_);project_=std::move(undo_.back());undo_.pop_back();
+    redo_.push_back({project_,loadedJson_});
+    project_=std::move(undo_.back().project);
+    loadedJson_=std::move(undo_.back().metadata);undo_.pop_back();
+    if(animationPanel_)animationPanel_->setProject(project_,loadedJson_.value("visualRuntime").toObject());
     uvImageKey_.clear();viewport_->invalidateTextures();
     if(selected_>=int(project_.parts.size()))selected_=-1;
     commitChanged();
 }
 void MainWindow::redo(){
     if(redo_.empty())return;
-    undo_.push_back(project_);project_=std::move(redo_.back());redo_.pop_back();
+    undo_.push_back({project_,loadedJson_});
+    project_=std::move(redo_.back().project);
+    loadedJson_=std::move(redo_.back().metadata);redo_.pop_back();
+    if(animationPanel_)animationPanel_->setProject(project_,loadedJson_.value("visualRuntime").toObject());
     uvImageKey_.clear();viewport_->invalidateTextures();
     if(selected_>=int(project_.parts.size()))selected_=-1;
     commitChanged();
@@ -1175,6 +1189,8 @@ void MainWindow::switchWorkspace(){
     if(toolRail_)toolRail_->setVisible(isModel&&!uvWorkspace_&&!animated);
     if(uvWorkspacePanel_)uvWorkspacePanel_->setVisible(isModel&&uvWorkspace_);
     if(textureDock_)textureDock_->setVisible(isModel&&!animated);
+    if(auto* properties=findChild<QDockWidget*>("PropertiesDock"))
+        properties->setVisible(!animated);
     if(workspaceBuild_)workspaceBuild_->setEnabled(project_.kind!=ProjectKind::JavaBlock);
     if(ghost_)ghost_->setEnabled(project_.kind!=ProjectKind::JavaBlock);
     if(snap_)snap_->setEnabled(isModel);
@@ -1682,6 +1698,10 @@ bool MainWindow::maybeSave(){
     save();return !dirty_;
 }
 void MainWindow::exportDialog(){
+    if(animateWorkspace_ && animationPanel_){
+        animationPanel_->exportAnimationPack();
+        return;
+    }
     if(project_.kind==ProjectKind::JavaBlock){
         const QString filename=QFileDialog::getSaveFileName(this,"Export Java block model",
             q(project_.id)+".json","Minecraft Java model (*.json)");

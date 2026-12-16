@@ -13,6 +13,11 @@ namespace studio {
 // preview controls, via the real machine_visuals alias bindings.
 struct RigComponentPose {
     std::string modelId;       // Baked Minecraft model ID; empty for a joint
+    // Item draw transform is separate: children inherit the component's
+    // progress pose, never its private ItemRenderer rotation/scale.
+    QString itemSource;
+    QString previewItem;
+    QMatrix4x4 itemLocal;
     QMatrix4x4 world;          // Controller-relative, canonical SOUTH frame
     bool visible = true;
     QString renderLayer = "cutout";
@@ -27,6 +32,8 @@ public:
     static bool evaluate(const QString& machine,const QJsonObject& manifest,
                          const QJsonObject& scene,const QMap<QString,double>& physicalAngles,
                          bool running,bool overloaded,bool worn,int wearStage,
-                         RigPose& result,QString& error);
+                         RigPose& result,QString& error,
+                         const QMap<QString,double>& physicalScalars={},
+                         const QMap<QString,QString>& physicalItems={});
 };
 } // namespace studio

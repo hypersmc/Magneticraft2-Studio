@@ -3,7 +3,7 @@
 #include <QFile>
 namespace studio {
 QStringList VisualTemplates::machines(){
-    return {"bronze_mechanical_lathe","mechanical_sifter","primitive_grinder",
+    return {"bronze_forge_hammer","bronze_mechanical_lathe","mechanical_sifter","primitive_grinder",
             "mechanical_ore_washer","bronze_stamp_mill","rotary_ore_classifier"};
 }
 bool VisualTemplates::bundled(const QString& machine,QJsonObject& manifest,

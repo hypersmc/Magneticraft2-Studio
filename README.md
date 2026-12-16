@@ -43,13 +43,15 @@ use that cuboid's pivot, edit an existing rotation or add one with an
 axis, mechanical input, ratio, phase and condition. The rig is driven
 by the actual mod v1 JSON schema, not by a new fixed-speed animation format.
 
-Studio embeds the exact v1 definitions for all six current Java machines.
+Studio embeds the existing six mechanical v1 definitions plus the Forge Hammer
+item/progress definition from the pinned merged Java runtime.
 **Choose mod JAR...** imports real baked models and textures from an
 installed Magneticraft2 JAR, without downloading the mod source.
 Once selected, the path is remembered in local settings and optionally
 the project; models stay cached across workspace switches.
 Vanilla textures can be added from a Minecraft client JAR once as well.
-External PNGs are not redistributed with Studio.
+Runtime game PNGs are supplied locally, not redistributed in the application.
+Small mod-owned PNG copies exist only in the regression test fixtures.
 
 The earlier advanced raw JSON dialog remains available from File, and
 the old Studio legacy motion fields are preserved. Full formed-machine
@@ -230,3 +232,29 @@ preview for a complete in-game rendering.
 ## UV workspace — all six cube faces (v0.6)
 
 Choose **UV / Texture** while a cuboid is selected. Studio shows an unfolded preview of **all six faces** at once, a larger editable texture atlas, a live 3D preview and per-face numeric controls. Click any side in the overview (or use the face selector) to edit it; independent texture IDs and imported UVs are preserved. Faces sharing the selected PNG appear as dashed overlays on the atlas. Details: [UV workspace guide](docs/UV_WORKSPACE.md).
+
+## ItemStack and processing-keyframe authoring
+
+The existing **Animate** workspace now has an **Items / processing keys** tab.
+For `bronze_forge_hammer`, it binds actual Java `workpiece`/`output` ItemStacks
+and normalized `process` progress. Position, item rotation, scale, display
+context, parent attachment and linear progress keys edit the same runtime-v1
+JSON as the mechanical tools. The default hammer keeps its original item pose
+and does **not** add an output visual. Its ram still belongs to the accepted
+Java renderer, not a fabricated progress-driven ram track.
+
+Choose your installed mod/client assets once, select a representative item ID,
+scrub 0..1, and use **Export** while in Animate to write a directly loadable
+resource-pack **folder** (`pack.mcmeta` format 15). Preview item IDs and playback
+speed are editor-only and never replace inventory or processing in Minecraft.
+Invalid channels/keys are rejected, not silently clamped at export. Ordinary
+static item JSON and generated PNG items are supported; custom Forge loaders,
+NBT-dependent overrides and animated item PNGs are not fully reproduced.
+
+See [the inspected contract, authoring workflow, test evidence and remaining
+acceptance checklist](docs/ITEM_PROGRESS_INTEGRATION.md). Native/Java contract
+tests do **not** establish new in-game visual acceptance or release completion.
+
+## Studio v0.7 development direction
+
+See [Vision](docs/VISION.md), [Roadmap](docs/ROADMAP.md), [Architecture](docs/ARCHITECTURE.md), and the [v0.7 scope and acceptance gates](docs/releases/v0.7-scope.md). These describe planned work, not capabilities already shipped.

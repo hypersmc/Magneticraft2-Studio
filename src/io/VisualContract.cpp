@@ -31,9 +31,9 @@ bool str(const QJsonValue& v){return v.isString();}
 bool num(const QJsonValue& v,double lim){
     return v.isDouble()&&std::isfinite(v.toDouble())&&std::abs(v.toDouble())<=lim;
 }
-bool vec(const QJsonValue& v){
+bool vec(const QJsonValue& v,double limit=256){
     if(!v.isArray()||v.toArray().size()!=3)return false;
-    for(const auto& n:v.toArray())if(!num(n,256))return false;
+    for(const auto& n:v.toArray())if(!num(n,limit))return false;
     return true;
 }
 QVector3D xyz(const QJsonValue& v){
@@ -74,6 +74,7 @@ bool writeFile(const QString& path,const QJsonObject& json,QString& error){
 }
 QMap<QString,QStringList> physicalAngles(){
     return {
+        {"bronze_forge_hammer",{}},
         {"bronze_mechanical_lathe",{"mechanical_input","spindle"}},
         {"mechanical_sifter",{"mechanical_input"}},
         {"primitive_grinder",{"mechanical_input"}},
@@ -87,7 +88,14 @@ QMap<QString,QStringList> physicalIntegers(){
             {"bronze_stamp_mill",{"stamp_mill.wear_stage"}},
             {"rotary_ore_classifier",{"classifier.wear_stage"}}};
 }
+QMap<QString,QStringList> physicalScalars(){
+    return {{"bronze_forge_hammer",{"process"}}};
+}
+QMap<QString,QStringList> physicalItems(){
+    return {{"bronze_forge_hammer",{"workpiece","output"}}};
+}
 QStringList mandatory(const QString& machine){
+    if(machine=="bronze_forge_hammer")return {"workpiece"};
     if(machine=="bronze_mechanical_lathe")return {"input_rotor","input_output_rotor"};
     if(machine=="primitive_grinder")return {"input_axle","grinding_rotor"};
     if(machine=="mechanical_ore_washer")return {"drum"};
@@ -160,6 +168,20 @@ QStringList VisualContract::availableAngles(const QString& machine){
 QStringList VisualContract::availableIntegers(const QString& machine){
     return physicalIntegers().value(machine);
 }
+QStringList VisualContract::availableScalars(const QString& machine){
+    return physicalScalars().value(machine);
+}
+QStringList VisualContract::availableItems(const QString& machine){
+    return physicalItems().value(machine);
+}
+QStringList VisualContract::availableStates(const QString& machine){
+    if(!physicalAngles().contains(machine))return {};
+    QStringList result{"running","stopped"};
+    if(QStringList{"bronze_mechanical_lathe","mechanical_sifter","primitive_grinder",
+                   "rotary_ore_classifier"}.contains(machine))result<<"overloaded";
+    if(machine!="bronze_forge_hammer" && machine!="primitive_grinder")result<<"worn";
+    return result;
+}
 bool VisualContract::parseObject(const QByteArray& bytes,QJsonObject& out,QString& error){
     if(bytes.size()>2*1024*1024)return fail(error,"JSON file exceeds 2 MiB");
     QJsonParseError parse;
@@ -177,7 +199,9 @@ bool VisualContract::validateManifest(const QJsonObject& m,const QString& machin
         return fail(error,"machine_visual animation must be a namespace:path");
     if(!object(m,"angle_channels")||!object(m,"integer_channels"))
         return fail(error,"angle_channels and integer_channels must both be objects");
-    for(const auto& field:{"angle_channels","integer_channels"}){
+    for(const auto& field:{"angle_channels","integer_channels","scalar_channels","item_channels"}){
+        if(m.contains(field) && !object(m,field))
+            return fail(error,QString(field)+" must be an object");
         const auto channels=m.value(field).toObject();
         if(channels.size()>64)return fail(error,QString(field)+" exceeds 64 mappings");
         const bool integer=QString(field)=="integer_channels";
@@ -196,6 +220,13 @@ bool VisualContract::validateManifest(const QJsonObject& m,const QString& machin
     for(auto it=ints.begin();it!=ints.end();++it)
         if(!availableIntegers(machine).contains(it.value().toString()))
             return fail(error,"Java machine "+machine+" has no integer source "+it.value().toString());
+    for(const auto& field:{"scalar_channels","item_channels"}){
+        const auto channels=m.value(field).toObject();
+        const auto available=QString(field)=="scalar_channels"?availableScalars(machine):availableItems(machine);
+        for(auto it=channels.begin();it!=channels.end();++it)
+            if(!available.contains(it.value().toString()))
+                return fail(error,"Java machine "+machine+" has no "+QString(field)+" source "+it.value().toString());
+    }
     return true;
 }
 bool VisualContract::validateScene(const QJsonObject& s,QString& error){
@@ -228,6 +259,24 @@ bool VisualContract::validateScene(const QJsonObject& s,QString& error){
             if(!str(c.value("parent"))||!id(c.value("parent").toString()))
                 return fail(error,name+": invalid parent");
             parents[name]=c.value("parent").toString();
+        }
+        if((c.contains("render_layer")&&!str(c.value("render_layer"))) ||
+           (c.contains("visible_when")&&!str(c.value("visible_when"))))
+            return fail(error,name+": render_layer / visible_when must be strings");
+        if(c.contains("item")){
+            if(!c.value("item").isObject())return fail(error,name+".item must be an object");
+            if((c.contains("model")&&!c.value("model").isNull())||c.contains("model_variants"))
+                return fail(error,name+": cannot combine a real item with model/model_variants");
+            const auto item=c.value("item").toObject();
+            if(!str(item.value("input"))||!id(item.value("input").toString()))
+                return fail(error,name+".item.input must name an item channel alias");
+            if(item.contains("display_context") && (!str(item.value("display_context")) ||
+               !QStringList{"none","fixed","ground"}.contains(item.value("display_context").toString())))
+                return fail(error,name+".item.display_context must be none, fixed or ground");
+            if(item.contains("scale") && (!num(item.value("scale"),4)||item.value("scale").toDouble()<0.0625))
+                return fail(error,name+".item.scale must be a uniform number in [1/16,4]");
+            if(item.contains("rotation")&&!vec(item.value("rotation"),3600))
+                return fail(error,name+".item.rotation needs three finite degree values in [-3600,3600]");
         }
         const auto layer=c.value("render_layer").toString("cutout");
         if(!QStringList{"solid","cutout","translucent"}.contains(layer))
@@ -269,7 +318,8 @@ bool VisualContract::validateScene(const QJsonObject& s,QString& error){
     for(auto it=inputs.begin();it!=inputs.end();++it){
         if(!id(it.key())||!it.value().isObject())return fail(error,"Invalid input "+it.key());
         const auto i=it.value().toObject();
-        if(i.value("source")!="mechanical.visual_angle_degrees"||
+        if((i.value("source")!="mechanical.visual_angle_degrees" &&
+            i.value("source")!="machine.progress_normalized")||
            !str(i.value("module"))||!id(i.value("module").toString()))
             return fail(error,it.key()+": unsupported driver or invalid module alias");
     }
@@ -287,12 +337,44 @@ bool VisualContract::validateScene(const QJsonObject& s,QString& error){
                 property=t.value("property").toString(),when=t.value("when").toString("always");
             if(!id(target)||!components.contains(target)||!id(input)||!inputs.contains(input))
                 return fail(error,"Track references nonexistent target or input");
-            if(!axis(t.value("axis"))||!condition(when)||
-               !num(t.value("scale").isUndefined()?QJsonValue(1):t.value("scale"),128)||
-               !num(t.value("phase_degrees").isUndefined()?QJsonValue(0):t.value("phase_degrees"),3600))
-                return fail(error,"Invalid axis, condition, scale or phase");
-            if(property!="rotation"&&property!="translation")
-                return fail(error,"Unsupported track property "+property);
+            if((t.contains("when")&&!str(t.value("when")))||!condition(when))
+                return fail(error,"Invalid track condition for "+target);
+            const QString source=inputs.value(input).toObject().value("source").toString();
+            if(property=="transform_keyframes"){
+                if(source!="machine.progress_normalized")
+                    return fail(error,target+": transform_keyframes requires normalized processing progress");
+                for(const auto& angleField:{"axis","distance","scale","phase_degrees","waveform","amplitude","bias"})
+                    if(t.contains(angleField))return fail(error,target+": transform_keyframes cannot use "+angleField);
+                if(t.contains("interpolation") && t.value("interpolation")!="linear")
+                    return fail(error,target+": Java supports only linear progress interpolation");
+                if(!t.value("keyframes").isArray())return fail(error,target+": keyframes must be an array");
+                const auto keys=t.value("keyframes").toArray();
+                if(keys.size()<2||keys.size()>32)return fail(error,target+": keyframes must contain 2..32 keys");
+                double previous=-1;
+                for(int k=0;k<keys.size();++k){
+                    if(!keys[k].isObject())return fail(error,target+": keyframe must be an object");
+                    const auto key=keys[k].toObject();
+                    const auto time=key.value("time");
+                    if(!num(time,1)||time.toDouble()<0||time.toDouble()<=previous)
+                        return fail(error,target+": keyframe times must strictly increase within [0,1]");
+                    if(!vec(key.value("position"),16))
+                        return fail(error,target+": keyframe position requires three finite values within +/-16 blocks");
+                    if(key.contains("rotation")&&!vec(key.value("rotation"),3600))
+                        return fail(error,target+": keyframe rotation requires three finite values within +/-3600 degrees");
+                    if(key.contains("interpolation")&&key.value("interpolation")!="linear")
+                        return fail(error,target+": Java supports only linear progress interpolation");
+                    previous=time.toDouble();
+                }
+                if(keys.first().toObject().value("time").toDouble()!=0 || previous!=1)
+                    return fail(error,target+": keyframes must start at 0 and end at 1");
+            }else if(property=="rotation"||property=="translation"){
+                if(source!="mechanical.visual_angle_degrees")
+                    return fail(error,target+": mechanical rotation/translation requires an angle input");
+                if(!axis(t.value("axis"))||
+                   !num(t.value("scale").isUndefined()?QJsonValue(1):t.value("scale"),128)||
+                   !num(t.value("phase_degrees").isUndefined()?QJsonValue(0):t.value("phase_degrees"),3600))
+                    return fail(error,"Invalid axis, scale or phase");
+            }else return fail(error,"Unsupported track property "+property);
             const auto identity=target+"/"+property+"/"+when;
             if(seenTracks.contains(identity))return fail(error,"Duplicate driven track "+identity);
             seenTracks.insert(identity);
@@ -317,7 +399,8 @@ bool VisualContract::validateScene(const QJsonObject& s,QString& error){
         const auto m=it.value().toObject();
         if(m.value("type")!="slider_crank"||m.value("rotation_axis")!="x"||
            m.value("slide_axis")!="z"||!vec(m.value("center"))||
-           !inputs.contains(m.value("input").toString()))
+           (!inputs.contains(m.value("input").toString()) ||
+            inputs.value(m.value("input").toString()).toObject().value("source")!="mechanical.visual_angle_degrees"))
             return fail(error,it.key()+": only x/z slider_crank with declared input is supported");
         const double radius=m.value("radius").toDouble(),length=m.value("rod_length").toDouble();
         if(!num(m.value("radius"),16)||!num(m.value("rod_length"),16)||
@@ -350,6 +433,7 @@ bool VisualContract::validateScene(const QJsonObject& s,QString& error){
         const auto b=it.value().toObject();
         const QString texture=b.value("texture").toString();
         if(b.value("type")!="open_belt"||!inputs.contains(b.value("input").toString())||
+           inputs.value(b.value("input").toString()).toObject().value("source")!="mechanical.visual_angle_degrees"||
            !resource(texture)||!texture.section(':',1).startsWith("textures/")||!texture.endsWith(".png")||
            !vec(b.value("start_center"))||!vec(b.value("end_center"))||
            !axis(b.value("rotation_axis"),true))
@@ -393,9 +477,14 @@ bool VisualContract::validatePair(const QString& machine,const QJsonObject& mani
         ints=manifest.value("integer_channels").toObject();
     for(auto it=inputs.begin();it!=inputs.end();++it){
         const QString alias=it.value().toObject().value("module").toString();
-        if(!angles.contains(alias))return fail(error,"Missing manifest angle alias "+alias);
+        const bool progress=it.value().toObject().value("source")=="machine.progress_normalized";
+        const auto channels=progress?manifest.value("scalar_channels").toObject():angles;
+        if(!channels.contains(alias))return fail(error,QString("Missing manifest %1 alias ").arg(progress?"scalar":"angle")+alias);
     }
     for(auto it=components.begin();it!=components.end();++it){
+        const auto item=it.value().toObject().value("item").toObject();
+        if(!item.isEmpty()&&!manifest.value("item_channels").toObject().contains(item.value("input").toString()))
+            return fail(error,it.key()+": missing manifest item alias "+item.value("input").toString());
         const auto v=it.value().toObject().value("model_variants").toObject();
         if(!v.isEmpty()&&!ints.contains(v.value("source").toString()))
             return fail(error,"Missing manifest integer alias "+v.value("source").toString());
@@ -408,6 +497,23 @@ bool VisualContract::validatePair(const QString& machine,const QJsonObject& mani
     }
     for(const auto& required:mandatory(machine))
         if(!components.contains(required))return fail(error,"Machine "+machine+" requires component "+required);
+    if(machine=="bronze_forge_hammer" && !components.value("workpiece").toObject().value("item").isObject())
+        return fail(error,"Forge Hammer requires a real item on workpiece; otherwise Java renders its fallback workpiece");
+    if(warnings){
+        const auto states=availableStates(machine);
+        QSet<QString> unused;
+        for(auto it=components.begin();it!=components.end();++it){
+            const auto when=it.value().toObject().value("visible_when").toString("always");
+            if(when!="always"&&!states.contains(when))unused.insert(when);
+        }
+        const auto animations=scene.value("animations").toObject();
+        for(auto a=animations.begin();a!=animations.end();++a)
+            for(const auto& t:a.value().toObject().value("tracks").toArray()){
+                const auto when=t.toObject().value("when").toString("always");
+                if(when!="always"&&!states.contains(when))unused.insert(when);
+            }
+        for(const auto& state:unused)warnings->append(machine+" Java renderer does not expose state "+state+"; its condition never matches");
+    }
     if(machine=="mechanical_sifter"){
         const auto mechanism=scene.value("mechanisms").toObject().value("sieve_drive").toObject();
         if(mechanism.isEmpty())return fail(error,"Sifter requires mechanisms.sieve_drive");
@@ -445,24 +551,53 @@ bool VisualContract::exportPair(const QString& directory,const QString& machine,
     const QString sceneId=manifest.value("animation").toString();
     const QString scenePath=QDir(directory).filePath("assets/"+sceneId.section(':',0,0)+
                                         "/animations/"+sceneId.section(':',1)+".json");
-    // Exports valid binding + animation JSON, not a complete installable pack:
-    // referenced baked model files and PNGs must be supplied separately.
-    if(!writeFile(scenePath,scene,error))return false;
-    return writeFile(manifestPath,manifest,error);
+    const QString metadataPath=QDir(directory).filePath("pack.mcmeta");
+    if(QFileInfo::exists(metadataPath)){
+        QFile existing(metadataPath);QJsonObject metadata;
+        if(!existing.open(QIODevice::ReadOnly)||!parseObject(existing.readAll(),metadata,error) ||
+           metadata.value("pack").toObject().value("pack_format").toInt(-1)!=15)
+            return fail(error,"Existing pack.mcmeta is not a Forge 1.20.1 format-15 pack; choose a new directory");
+    }
+    if(!writeFile(scenePath,scene,error)||!writeFile(manifestPath,manifest,error))return false;
+    if(!QFileInfo::exists(metadataPath) && !writeFile(metadataPath,QJsonObject{{"pack",QJsonObject{
+          {"pack_format",15},{"description","MGC2 Studio machine presentation override"}}}},error))return false;
+    if(warnings)warnings->append("Presentation override only: referenced models/textures come from the installed mod and game. Test on the actual machine.");
+    return true;
 }
 
 QJsonObject VisualContract::sample(const QJsonObject& manifest,const QJsonObject& scene,
                  const QMap<QString,double>& physicalAngles,bool running,bool overloaded,
-                 bool worn,int wearStage,QString& error){
+                 bool worn,int wearStage,QString& error,
+                 const QMap<QString,double>& physicalScalarValues,
+                 const QMap<QString,QString>& physicalItemValues){
     const QString machine=manifest.value("_studio_machine").toString();
     QStringList warnings;
     if(machine.isEmpty() ? !validateScene(scene,error)
        : !validatePair(machine,manifest,scene,error,&warnings))return {};
+    // Preflight every declared binding, including unused output channels. An
+    // empty item is valid; an unavailable channel is not (same Java fallback).
+    const auto scalarAliases=manifest.value("scalar_channels").toObject();
+    for(auto it=scalarAliases.begin();it!=scalarAliases.end();++it){
+        const auto source=it.value().toString();
+        const double value=physicalScalarValues.value(source);
+        if(!physicalScalarValues.contains(source)||!std::isfinite(value)||value<0||value>1){
+            fail(error,"Missing/invalid normalized preview scalar: "+source);return {};
+        }
+    }
+    const auto itemAliases=manifest.value("item_channels").toObject();
+    for(auto it=itemAliases.begin();it!=itemAliases.end();++it)
+        if(!physicalItemValues.contains(it.value().toString())){
+            fail(error,"Unavailable preview item channel: "+it.value().toString());return {};
+        }
     QMap<QString,double> angles;
     const auto aliases=manifest.value("angle_channels").toObject();
     const auto inputs=scene.value("inputs").toObject();
     for(auto it=inputs.begin();it!=inputs.end();++it){
         const QString alias=it.value().toObject().value("module").toString();
+        if(it.value().toObject().value("source")=="machine.progress_normalized"){
+            angles[it.key()]=physicalScalarValues.value(scalarAliases.value(alias).toString());
+            continue;
+        }
         const QString source=aliases.value(alias).toString();
         if(!physicalAngles.contains(source)||!std::isfinite(physicalAngles.value(source))){
             fail(error,"Missing finite physical preview source: "+source);return {};
@@ -470,7 +605,7 @@ QJsonObject VisualContract::sample(const QJsonObject& manifest,const QJsonObject
         angles[it.key()]=physicalAngles.value(source);
     }
     QMap<QString,QJsonObject> chosen;
-    QMap<QString,int> chosenRotation,chosenTranslation;
+    QMap<QString,int> chosenRotation,chosenTranslation,chosenTransform;
     const auto animations=scene.value("animations").toObject();
     for(auto it=animations.begin();it!=animations.end();++it){
         for(const auto& raw:it.value().toObject().value("tracks").toArray()){
@@ -479,9 +614,34 @@ QJsonObject VisualContract::sample(const QJsonObject& manifest,const QJsonObject
             if(!isActive(when,running,overloaded,worn))continue;
             const QString target=track.value("target").toString();
             const bool rotation=track.value("property")=="rotation";
-            auto& priorities=rotation?chosenRotation:chosenTranslation;
+            const bool transform=track.value("property")=="transform_keyframes";
+            auto& priorities=transform?chosenTransform:rotation?chosenRotation:chosenTranslation;
             if(priorities.value(target)>=priority(when))continue;
             priorities[target]=priority(when);
+            if(transform){
+                const double progress=angles.value(track.value("input").toString());
+                const auto keys=track.value("keyframes").toArray();
+                int next=1;
+                while(next<keys.size()-1 && progress>keys[next].toObject().value("time").toDouble())++next;
+                const auto a=keys[next-1].toObject(),b=keys[next].toObject();
+                const double f=(progress-a.value("time").toDouble())/
+                    (b.value("time").toDouble()-a.value("time").toDouble());
+                auto interpolate=[&](const char* field){
+                    const auto av=a.value(field).toArray(),bv=b.value(field).toArray();
+                    QJsonArray result;
+                    for(int axis=0;axis<3;++axis){
+                        const double x=av.size()==3?av[axis].toDouble():0;
+                        const double y=bv.size()==3?bv[axis].toDouble():0;
+                        result.append(x+(y-x)*f);
+                    }
+                    return result;
+                };
+                auto output=chosen.value(target);
+                output["progress_transform"]=QJsonObject{{"position",interpolate("position")},
+                                                         {"rotation",interpolate("rotation")}};
+                chosen[target]=output;
+                continue;
+            }
             const double degrees=angles.value(track.value("input").toString())*
                 track.value("scale").toDouble(1)+track.value("phase_degrees").toDouble();
             const auto value=track.value("axis");
@@ -543,6 +703,13 @@ QJsonObject VisualContract::sample(const QJsonObject& manifest,const QJsonObject
         auto pose=chosen.value(it.key());
         pose["visible"]=isActive(part.value("visible_when").toString("always"),running,overloaded,worn);
         pose["model"]=part.value("model");
+        if(part.contains("item")){
+            const auto item=part.value("item").toObject();
+            const auto source=itemAliases.value(item.value("input").toString()).toString();
+            pose["item"]=item;
+            pose["item_source"]=source;
+            pose["preview_item"]=physicalItemValues.value(source);
+        }
         const auto variants=part.value("model_variants").toObject();
         if(!variants.isEmpty()){
             const auto variant=variants.value("models").toObject().value(QString::number(wearStage));

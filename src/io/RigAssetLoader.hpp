@@ -2,6 +2,7 @@
 #include "core/Geometry.hpp"
 #include "io/TextureAssets.hpp"
 #include <QJsonObject>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <map>
@@ -18,6 +19,7 @@ struct RigAssets {
     QStringList loadedModels;
     QStringList missingModels;
     QStringList missingTextures;
+    QStringList itemWarnings;
     QStringList warnings;
     QString error;
 };
@@ -33,6 +35,9 @@ public:
                                       QString& error);
     static bool load(const QString& assetRoot,const QJsonObject& scene,RigAssets& result,
                      const QString& javaMachine={});
+    static bool addItemPreviews(RigAssets& assets,const QString& modSource,
+                                const QString& vanillaSource,const QJsonObject& manifest,
+                                const QJsonObject& scene,const QMap<QString,QString>& physicalItems);
     static TextureAssetReport addTextures(RigAssets& assets,const QString& source);
 };
 } // namespace studio

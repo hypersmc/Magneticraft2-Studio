@@ -63,7 +63,8 @@ In a multiblock project, open **File → Edit Machine Visual JSON (runtime v1)..
 
 ## Important boundaries
 
-- Export still writes only the two valid runtime JSON resources. It does not yet create a full pack-format-15 resource ZIP or generate missing baked Minecraft models and PNG dependencies.
+- Pair export writes both runtime JSON resources plus format-15 `pack.mcmeta` into a loadable folder. A full authored-model/texture ZIP exporter remains unimplemented.
+- The integrated Animate workspace adds item bindings and progress keys; see [ITEM_PROGRESS_INTEGRATION.md](ITEM_PROGRESS_INTEGRATION.md). This legacy raw-JSON inspector keeps pair editing/validation/export, but explicitly directs item/progress preview to Animate rather than fabricating missing frame values.
 - The GPU scene preview uses canonical SOUTH orientation; accurate N/E/W machine-facing transforms and complete Rendering V2 static model assembly are still future tasks.
 - The editor offers direct JSON editing, not yet a full typed animation Outliner or mechanism gizmo interface.
 - The belt renderer is opted in only for the Bronze Stamp Mill in Java. Unsupported machines are warned, not silently granted belt rendering.

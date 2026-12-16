@@ -18,6 +18,7 @@ class QTimer;
 
 namespace studio {
 class Viewport;
+class ItemProgressEditor;
 
 // Animate edits the same Studio document as Build/Model/UV. The viewport and
 // project PNGs belong to MainWindow; this panel owns only scene metadata,
@@ -37,6 +38,7 @@ public:
     void selectComponent(const QString& id);
     QJsonObject metadata() const;
     bool loadAssetSource(const QString& source,QString& error,bool remember=true);
+    void exportAnimationPack();
 signals:
     void animationChanged(const QJsonObject& metadata);
     void componentsChanged();
@@ -63,6 +65,7 @@ private:
     QString detectMachine(const QString& name) const;
 
     Viewport* viewport_=nullptr;
+    ItemProgressEditor* itemEditor_=nullptr;
     QComboBox* machine_=nullptr;
     QComboBox* component_=nullptr;
     QComboBox* track_=nullptr;

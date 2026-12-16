@@ -34,11 +34,13 @@ if(NOT STUDIO_HEADLESS_ONLY)
         resources/visual-runtime.qrc
         src/io/RigTransforms.hpp src/io/RigTransforms.cpp
         src/io/RigAssetLoader.hpp src/io/RigAssetLoader.cpp
+            src/io/ItemPreviewMesh.hpp src/io/ItemPreviewMesh.cpp
         src/io/RigBeltMesh.hpp src/io/RigBeltMesh.cpp
         src/io/BlockModelImport.hpp src/io/BlockModelImport.cpp
         src/io/TextureAssets.hpp src/io/TextureAssets.cpp
         src/ui/MainWindow.hpp src/ui/MainWindow.cpp
         src/ui/AnimationWorkspace.hpp src/ui/AnimationWorkspace.cpp
+            src/ui/ItemProgressEditor.hpp src/ui/ItemProgressEditor.cpp
         src/io/RigAssetCache.hpp src/io/RigAssetCache.cpp
         src/ui/VisualRuntimeDialog.hpp src/ui/VisualRuntimeDialog.cpp
         src/ui/StartPage.hpp src/ui/StartPage.cpp
@@ -101,12 +103,27 @@ if(STUDIO_BUILD_TESTS)
             resources/visual-runtime.qrc
             src/io/RigTransforms.hpp src/io/RigTransforms.cpp
             src/io/RigAssetLoader.hpp src/io/RigAssetLoader.cpp
+            src/io/ItemPreviewMesh.hpp src/io/ItemPreviewMesh.cpp
             src/io/RigBeltMesh.hpp src/io/RigBeltMesh.cpp
             src/io/BlockModelImport.hpp src/io/BlockModelImport.cpp
             src/io/TextureAssets.hpp src/io/TextureAssets.cpp)
         target_link_libraries(studio-rig-preview-tests PRIVATE studio_core Qt6::Core Qt6::Gui ZLIB::ZLIB)
         target_compile_definitions(studio-rig-preview-tests PRIVATE STUDIO_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
         add_test(NAME studio-rig-preview-tests COMMAND studio-rig-preview-tests)
+        add_executable(studio-item-progress-tests tests/test_item_progress.cpp
+            src/io/RigAssetCache.hpp src/io/RigAssetCache.cpp
+            src/io/VisualContract.hpp src/io/VisualContract.cpp
+            src/io/VisualTemplates.hpp src/io/VisualTemplates.cpp
+            resources/visual-runtime.qrc
+            src/io/RigTransforms.hpp src/io/RigTransforms.cpp
+            src/io/RigAssetLoader.hpp src/io/RigAssetLoader.cpp
+            src/io/ItemPreviewMesh.hpp src/io/ItemPreviewMesh.cpp
+            src/io/RigBeltMesh.hpp src/io/RigBeltMesh.cpp
+            src/io/BlockModelImport.hpp src/io/BlockModelImport.cpp
+            src/io/TextureAssets.hpp src/io/TextureAssets.cpp)
+        target_link_libraries(studio-item-progress-tests PRIVATE studio_core Qt6::Core Qt6::Gui ZLIB::ZLIB)
+        target_compile_definitions(studio-item-progress-tests PRIVATE STUDIO_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+        add_test(NAME studio-item-progress-tests COMMAND studio-item-progress-tests)
 
 
         add_executable(studio-texture-assets-tests tests/test_texture_assets.cpp
@@ -127,6 +144,7 @@ if(STUDIO_BUILD_TESTS)
             src/io/VisualContract.hpp src/io/VisualContract.cpp
             src/io/RigTransforms.hpp src/io/RigTransforms.cpp
             src/io/RigAssetLoader.hpp src/io/RigAssetLoader.cpp
+            src/io/ItemPreviewMesh.hpp src/io/ItemPreviewMesh.cpp
             src/io/RigBeltMesh.hpp src/io/RigBeltMesh.cpp
             src/io/BlockModelImport.hpp src/io/BlockModelImport.cpp
             src/io/TextureAssets.hpp src/io/TextureAssets.cpp)
@@ -136,6 +154,7 @@ if(STUDIO_BUILD_TESTS)
         add_executable(studio-editor-ui-tests tests/test_editor_ui.cpp
             src/ui/MainWindow.hpp src/ui/MainWindow.cpp
             src/ui/AnimationWorkspace.hpp src/ui/AnimationWorkspace.cpp
+            src/ui/ItemProgressEditor.hpp src/ui/ItemProgressEditor.cpp
             src/io/RigAssetCache.hpp src/io/RigAssetCache.cpp
             src/ui/VisualRuntimeDialog.hpp src/ui/VisualRuntimeDialog.cpp
             src/io/VisualTemplates.hpp src/io/VisualTemplates.cpp
@@ -143,6 +162,7 @@ if(STUDIO_BUILD_TESTS)
             src/io/VisualContract.hpp src/io/VisualContract.cpp
             src/io/RigTransforms.hpp src/io/RigTransforms.cpp
             src/io/RigAssetLoader.hpp src/io/RigAssetLoader.cpp
+            src/io/ItemPreviewMesh.hpp src/io/ItemPreviewMesh.cpp
             src/io/RigBeltMesh.hpp src/io/RigBeltMesh.cpp
             src/ui/StartPage.hpp src/ui/StartPage.cpp
             src/ui/Viewport.hpp src/ui/Viewport.cpp
@@ -155,5 +175,31 @@ if(STUDIO_BUILD_TESTS)
             src/io/TextureAssets.hpp src/io/TextureAssets.cpp)
         target_link_libraries(studio-editor-ui-tests PRIVATE studio_core
             Qt6::Core Qt6::Gui Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Test ZLIB::ZLIB)
+        add_executable(studio-item-progress-ui-tests tests/test_item_progress_ui.cpp
+            src/ui/MainWindow.hpp src/ui/MainWindow.cpp
+            src/ui/AnimationWorkspace.hpp src/ui/AnimationWorkspace.cpp
+            src/ui/ItemProgressEditor.hpp src/ui/ItemProgressEditor.cpp
+            src/io/RigAssetCache.hpp src/io/RigAssetCache.cpp
+            src/ui/VisualRuntimeDialog.hpp src/ui/VisualRuntimeDialog.cpp
+            src/io/VisualTemplates.hpp src/io/VisualTemplates.cpp
+            resources/visual-runtime.qrc
+            src/io/VisualContract.hpp src/io/VisualContract.cpp
+            src/io/RigTransforms.hpp src/io/RigTransforms.cpp
+            src/io/RigAssetLoader.hpp src/io/RigAssetLoader.cpp
+            src/io/ItemPreviewMesh.hpp src/io/ItemPreviewMesh.cpp
+            src/io/RigBeltMesh.hpp src/io/RigBeltMesh.cpp
+            src/ui/StartPage.hpp src/ui/StartPage.cpp
+            src/ui/Viewport.hpp src/ui/Viewport.cpp
+            src/ui/LayerCanvas.hpp src/ui/LayerCanvas.cpp
+            src/ui/UvEditor.hpp src/ui/UvEditor.cpp
+        src/ui/UvFaceOverview.hpp src/ui/UvFaceOverview.cpp
+            src/io/ProjectIO.hpp src/io/ProjectIO.cpp
+        src/io/AnimationExport.hpp src/io/AnimationExport.cpp
+            src/io/BlockModelImport.hpp src/io/BlockModelImport.cpp
+            src/io/TextureAssets.hpp src/io/TextureAssets.cpp)
+        target_link_libraries(studio-item-progress-ui-tests PRIVATE studio_core
+            Qt6::Core Qt6::Gui Qt6::Widgets Qt6::OpenGL Qt6::OpenGLWidgets Qt6::Test ZLIB::ZLIB)
+        target_compile_definitions(studio-item-progress-ui-tests PRIVATE STUDIO_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+
     endif()
 endif()

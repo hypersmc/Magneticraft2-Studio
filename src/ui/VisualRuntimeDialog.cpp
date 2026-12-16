@@ -259,6 +259,16 @@ void VisualRuntimeDialog::sample(){
         preview_->setPlainText("Cannot inspect invalid scene:\n"+error);
         rigViewport_->setRigPose(RigPose{});return;
     }
+    if(!m.value("scalar_channels").toObject().isEmpty() || !m.value("item_channels").toObject().isEmpty()){
+        // Keep this legacy raw-pair editor usable without fabricating missing
+        // machine values. The integrated Animate inspector owns item/progress
+        // preview controls; parsing, editing and exporting here still work.
+        rigViewport_->setRigPose(RigPose{});
+        preview_->setPlainText("Valid item/progress document. Use Animate > Items / processing keys "
+            "for representative ItemStack and normalized-progress preview. Raw editing/export remain available here.");
+        rigAssetStatus_->setText("Item/progress preview is in the shared Animate workspace, not this legacy JSON inspector.");
+        return;
+    }
     m["_studio_machine"]=machine_->currentText();
     QMap<QString,double> inputs;
     for(const auto& source:VisualContract::availableAngles(machine_->currentText()))

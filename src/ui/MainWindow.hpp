@@ -114,7 +114,10 @@ private:
     bool uvDragChanged_=false;
     std::string uvImageKey_;
     QImage cachedUvImage_;
-    std::vector<Project> undo_,redo_;
+    // Geometry and runtime metadata are one editable Studio document. Use the
+    // existing snapshot history for both, not a second animation undo stack.
+    struct HistoryState { Project project; QJsonObject metadata; };
+    std::vector<HistoryState> undo_,redo_;
     int selected_=-1;
     int layer_=0;
     Viewport* viewport_=nullptr;

@@ -11,7 +11,8 @@ RigAssetCache& RigAssetCache::shared(){
     static RigAssetCache cache;return cache;
 }
 QString RigAssetCache::cacheKey(const QString& source,const QString& machine,
-                               const QJsonObject& scene,const QString& vanilla) const{
+                               const QJsonObject& scene,const QString& vanilla,
+                               const QJsonObject& manifest,const QMap<QString,QString>& items) const{
     const auto fingerprint=[](const QString& path){
         QFileInfo info(path);
         return info.absoluteFilePath()+":"+QString::number(info.size())+":"+
@@ -24,11 +25,16 @@ QString RigAssetCache::cacheKey(const QString& source,const QString& machine,
     const auto components=scene.value("components").toObject();
     for(auto it=components.begin();it!=components.end();++it){
         const auto part=it.value().toObject();
+        const auto item=part.value("item").toObject();
         models[it.key()]=QJsonObject{{"model",part.value("model")},
-                                    {"model_variants",part.value("model_variants")}};
+            {"model_variants",part.value("model_variants")},
+            {"item_input",item.value("input")},{"display_context",item.value("display_context")}};
     }
+    QJsonObject representatives;
+    for(auto it=items.begin();it!=items.end();++it)representatives[it.key()]=it.value();
     const QJsonObject geometryKey{{"models",models},
-                                  {"belt_loops",scene.value("belt_loops")}};
+        {"belt_loops",scene.value("belt_loops")},
+        {"item_channels",manifest.value("item_channels")},{"preview_items",representatives}};
     const auto hash=QCryptographicHash::hash(
         QJsonDocument(geometryKey).toJson(QJsonDocument::Compact),
         QCryptographicHash::Sha256).toHex();
@@ -39,13 +45,15 @@ std::shared_ptr<const RigAssets> RigAssetCache::get(const QString& source,
                                                      const QString& machine,
                                                      const QJsonObject& scene,
                                                      const QString& vanillaSource,
-                                                     QString& error){
+                                                     QString& error,
+                                                     const QJsonObject& manifest,
+                                                     const QMap<QString,QString>& previewItems){
     error.clear();
     if(!QFileInfo::exists(source)){
         error="Previously selected mod asset source is missing: "+source;
         return {};
     }
-    const QString key=cacheKey(source,machine,scene,vanillaSource);
+    const QString key=cacheKey(source,machine,scene,vanillaSource,manifest,previewItems);
     const auto found=cached_.find(key);
     if(found!=cached_.end()){
         order_.erase(std::remove(order_.begin(),order_.end(),key),order_.end());
@@ -64,6 +72,8 @@ std::shared_ptr<const RigAssets> RigAssetCache::get(const QString& source,
             assets.warnings.append("Saved Minecraft texture source is missing: "+vanillaSource);
         }
     }
+    if(!manifest.value("item_channels").toObject().isEmpty())
+        RigAssetLoader::addItemPreviews(assets,source,vanillaSource,manifest,scene,previewItems);
     auto stored=std::make_shared<const RigAssets>(std::move(assets));
     cached_[key]=stored;
     order_.push_back(key);

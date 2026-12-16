@@ -1,5 +1,6 @@
 #include "AnimationWorkspace.hpp"
 #include "Viewport.hpp"
+#include "ItemProgressEditor.hpp"
 #include "io/RigAssetCache.hpp"
 #include "io/RigTransforms.hpp"
 #include "io/VisualContract.hpp"
@@ -24,6 +25,11 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTimer>
+#include <QTabWidget>
+#include <QScrollArea>
+#include <QFile>
+#include <QSaveFile>
+#include <QDir>
 #include <QVBoxLayout>
 #include <algorithm>
 #include <cmath>
@@ -64,6 +70,10 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     component_->setObjectName("AnimationComponent");
     component_->setMinimumWidth(140);
     heading->addWidget(component_,2);
+    auto* exportPack=new QPushButton("Export animation pack...",this);
+    exportPack->setObjectName("AnimationExportPack");
+    connect(exportPack,&QPushButton::clicked,this,&AnimationWorkspace::exportAnimationPack);
+    heading->addWidget(exportPack);
     heading->addStretch();
     main->addLayout(heading);
     auto* binding=new QHBoxLayout;
@@ -95,7 +105,7 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     angles->addWidget(previewAngle_,1);
     play_=new QPushButton("Play",preview);
     play_->setObjectName("AnimationPlay");
-    angles->addWidget(play_);
+    heading->addWidget(play_);
     pl->addLayout(angles);
     auto* playback=new QHBoxLayout;
     playback->addWidget(new QLabel("Preview speed",preview));
@@ -108,16 +118,16 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     playback->addStretch();
     pl->addLayout(playback);
     auto* states=new QHBoxLayout;
-    running_=new QCheckBox("Running",preview);running_->setChecked(true);
-    overloaded_=new QCheckBox("Overloaded",preview);
-    worn_=new QCheckBox("Worn",preview);
+    running_=new QCheckBox("Running",preview);running_->setChecked(true);running_->setObjectName("AnimationRunning");
+    overloaded_=new QCheckBox("Overloaded",preview);overloaded_->setObjectName("AnimationOverloaded");
+    worn_=new QCheckBox("Worn",preview);worn_->setObjectName("AnimationWorn");
     states->addWidget(running_);states->addWidget(overloaded_);states->addWidget(worn_);
     states->addWidget(new QLabel("Wear",preview));
     wearStage_=new QSpinBox(preview);wearStage_->setRange(0,5);
     wearStage_->setObjectName("AnimationWearStage");
     states->addWidget(wearStage_);
     states->addStretch();
-    pl->addLayout(states);
+    main->addLayout(states);
     columns->addWidget(preview,1);
 
     auto* motion=new QGroupBox("ROTATION  /  LOCAL JOINT",this);
@@ -174,13 +184,38 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     auto* pivotButtons=new QHBoxLayout;
     pivotButtons->setSpacing(6);
     pivotButtons->addWidget(savePivot);
-    pivotButtons->addWidget(frame);
+    heading->addWidget(frame);
     pivotLayout->addLayout(pivotButtons);
     pivotFromPart_->setMinimumHeight(29);
     savePivot->setMinimumHeight(29);
     frame->setMinimumHeight(29);
     columns->addWidget(pivotBox,1);
-    main->addLayout(columns,1);
+    auto* tabs=new QTabWidget(this);tabs->setObjectName("AnimationEditingTabs");
+    auto* mechanical=new QWidget(tabs);mechanical->setLayout(columns);
+    tabs->addTab(mechanical,"Mechanical joints / state");
+    itemEditor_=new ItemProgressEditor(tabs);
+    auto* scroll=new QScrollArea(tabs);scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(itemEditor_);
+    tabs->addTab(scroll,"Items / processing keys");
+    connect(tabs,&QTabWidget::currentChanged,this,[this](int index){
+        // Item bindings are not authored-cuboid bindings. Hide that irrelevant
+        // row to give the keyframe table and progress scrubber their space.
+        selectedPartStatus_->setVisible(index==0);
+        bindPartButton_->setVisible(index==0);unbindPartButton_->setVisible(index==0);
+        itemEditor_->transportWidget()->setVisible(index==1);
+        setMinimumHeight(index==1?620:355);
+    });
+    main->addWidget(tabs,1);
+    // Keep the normalized playhead accessible even on a short display.
+    main->addWidget(itemEditor_->transportWidget());
+    itemEditor_->transportWidget()->hide();
+    connect(itemEditor_,&ItemProgressEditor::documentEdited,this,
+        [this](const QJsonObject& m,const QJsonObject& s){saveChanges(m,s,"Item/progress animation");});
+    connect(itemEditor_,&ItemProgressEditor::componentCreated,this,&AnimationWorkspace::selectComponent);
+    connect(itemEditor_,&ItemProgressEditor::previewChanged,this,[this](bool assetsChanged){
+        if(assetsChanged){refreshAssets();emit animationChanged(metadata());}
+        else inspectPose();
+    });
 
     auto* assetsRow=new QHBoxLayout;
     auto* selectMod=new QPushButton("Choose mod JAR...",this);
@@ -231,6 +266,9 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
         inspectPose();
     });
     connect(bindPartButton_,&QPushButton::clicked,this,[this](){
+        if(scene_.value("components").toObject().value(component_->currentText()).toObject().contains("item")){
+            emit message("Item components draw real Java inventory, not authored substitute cuboids.");return;
+        }
         if(!selectedPartId_.isEmpty()&&!component_->currentText().isEmpty())
             emit bindPartRequested(selectedPartId_,component_->currentText());
     });
@@ -259,6 +297,7 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
 
 QString AnimationWorkspace::detectMachine(const QString& title) const{
     const QString n=title.toLower();
+    if(n.contains("forge hammer"))return "bronze_forge_hammer";
     if(n.contains("ore washer"))return "mechanical_ore_washer";
     if(n.contains("sifter"))return "mechanical_sifter";
     if(n.contains("stamp mill"))return "bronze_stamp_mill";
@@ -306,7 +345,9 @@ void AnimationWorkspace::setProject(const Project& p,const QJsonObject& saved){
         QFileInfo::exists(globalFolder)?globalFolder:QString();
     vanillaPath_=settings.value("animation/minecraft-jar").toString();
     setEnabled(kind_==ProjectKind::Multiblock);
+    itemEditor_->resetPreview(machine);
     refreshComponents();refreshInputs();
+    itemEditor_->setPreviewMetadata(saved.value("preview").toObject());
     if(kind_!=ProjectKind::Multiblock)
         status_->setText("Only Magneticraft2 multiblock projects can use the Forge visual animation runtime.");
     if(active_)refreshAssets();
@@ -341,7 +382,7 @@ void AnimationWorkspace::setSelectedModelPart(const QString& partId,const QStrin
         ?QString("Select a model cuboid in the Outliner to assign it to a joint.")
         :partName+(currentRig.isEmpty()?QString("  ·  not bound")
                                          :QString("  ·  bound to ")+currentRig));
-    bindPartButton_->setEnabled(!partId.isEmpty());
+    bindPartButton_->setEnabled(!partId.isEmpty() && !scene_.value("components").toObject().value(component_->currentText()).toObject().contains("item"));
     unbindPartButton_->setEnabled(!partId.isEmpty()&&!currentRig.isEmpty());
 }
 QStringList AnimationWorkspace::componentIds() const{
@@ -358,6 +399,7 @@ QJsonObject AnimationWorkspace::metadata() const{
     QJsonObject out{{"machine",machine_->currentText()},
                     {"manifest",manifest_},{"scene",scene_}};
     if(!sourcePath_.isEmpty())out["assetSource"]=sourcePath_;
+    out["preview"]=itemEditor_->previewMetadata();
     return out;
 }
 void AnimationWorkspace::refreshComponents(){
@@ -382,13 +424,26 @@ void AnimationWorkspace::refreshInputs(){
         driver_->clear();
         const auto inputs=scene_.value("inputs").toObject();
         for(auto it=inputs.begin();it!=inputs.end();++it)
-            driver_->addItem(it.key(),it.key());
+            if(it.value().toObject().value("source")=="mechanical.visual_angle_degrees")
+                driver_->addItem(it.key(),it.key());
         if(driver_->findText(driver)>=0)driver_->setCurrentText(driver);
     }
     {
         QSignalBlocker blocker(previewAngle_);
         previewAngle_->setValue(previewAngles_.value(previewSource_->currentText()));
     }
+    const auto states=VisualContract::availableStates(machine_->currentText());
+    for(auto* box:{overloaded_,worn_}){
+        const bool supported=states.contains(box==overloaded_?"overloaded":"worn");
+        QSignalBlocker blocker(box);box->setEnabled(supported);if(!supported)box->setChecked(false);
+        box->setToolTip(supported?"Java exposes this state":"This Java machine does not expose this state");
+    }
+    wearStage_->setEnabled(!VisualContract::availableIntegers(machine_->currentText()).isEmpty());
+    const bool mechanical=previewSource_->count()>0;
+    previewSource_->setEnabled(mechanical);previewAngle_->setEnabled(mechanical);previewSpeed_->setEnabled(mechanical);
+    driver_->setEnabled(mechanical);track_->setEnabled(mechanical);
+    if(auto* button=findChild<QPushButton*>("AnimationApplyRotation"))button->setEnabled(mechanical);
+    play_->setEnabled(mechanical||itemEditor_->hasProgress());
     refreshTrackControls();
 }
 void AnimationWorkspace::refreshTrackControls(){
@@ -438,6 +493,8 @@ void AnimationWorkspace::refreshTrackControls(){
             driver_->setCurrentText(current.value("input").toString());
     }
     settingUi_=false;
+    itemEditor_->setDocument(machine_->currentText(),manifest_,scene_,target);
+    bindPartButton_->setEnabled(!selectedPartId_.isEmpty()&&!component.contains("item"));
 }
 void AnimationWorkspace::inspectPose(){
     if(!active_ || kind_!=ProjectKind::Multiblock)return;
@@ -447,15 +504,17 @@ void AnimationWorkspace::inspectPose(){
         if(!previewAngles_.contains(channel))previewAngles_[channel]=0;
     if(!RigTransforms::evaluate(machine_->currentText(),manifest_,scene_,previewAngles_,
           running_->isChecked(),overloaded_->isChecked(),worn_->isChecked(),
-          wearStage_->value(),pose,error)){
+          wearStage_->value(),pose,error,itemEditor_->scalars(),itemEditor_->items())){
         status_->setText("INVALID ANIMATION: "+error);
         viewport_->setRigPose(RigPose{});
         return;
     }
-    status_->setText(QString("%1 animated components  /  physical motion drives preview  /  editing project JSON v1")
-                     .arg(pose.components.size()));
+    status_->setText(QString("%1 animated components  /  %2  /  runtime v1")
+        .arg(pose.components.size()).arg(itemEditor_->hasProgress()
+            ? "server-bound progress and ItemStack presentation; editor preview only"
+            : "independent physical shaft motion; editor preview only"));
     for(auto& [id,component]:pose.components)
-        if(authoredMeshes_.count(id))
+        if(component.itemSource.isEmpty()&&authoredMeshes_.count(id))
             component.modelId="__studio_part/"+id;
     viewport_->setRigPose(pose);
 }
@@ -465,10 +524,12 @@ void AnimationWorkspace::rebuildAuthoredGeometry(){
     QMap<QString,double> restAngles;
     for(const auto& name:VisualContract::availableAngles(machine_->currentText()))
         restAngles[name]=0.0;
+    QMap<QString,double> restScalars;
+    for(const auto& id:VisualContract::availableScalars(machine_->currentText()))restScalars[id]=0.;
     RigPose rest;
     QString error;
     if(!RigTransforms::evaluate(machine_->currentText(),manifest_,scene_,restAngles,
-          true,false,false,0,rest,error)){
+          true,false,false,0,rest,error,restScalars,itemEditor_->items())){
         emit message("Cannot map authored parts onto invalid runtime rig: "+error);
         return;
     }
@@ -476,6 +537,7 @@ void AnimationWorkspace::rebuildAuthoredGeometry(){
     for(const auto& part:authoredProject_.parts){
         if(part.rigComponentId.empty())continue;
         if(rest.components.find(part.rigComponentId)==rest.components.end())continue;
+        if(!rest.components.at(part.rigComponentId).itemSource.isEmpty())continue;
         if(part.visible && validBounds(part.bounds))
             groups[part.rigComponentId].push_back(part);
     }
@@ -536,7 +598,7 @@ void AnimationWorkspace::refreshAssets(bool force){
     if(force)RigAssetCache::shared().invalidate(sourcePath_);
     QString error;
     auto loaded=RigAssetCache::shared().get(sourcePath_,machine_->currentText(),
-                                          scene_,vanillaPath_,error);
+                                          scene_,vanillaPath_,error,manifest_,itemEditor_->items());
     if(!loaded){
         assetStatus_->setText("Asset source unavailable: "+error);
         emit message(error);
@@ -550,8 +612,9 @@ void AnimationWorkspace::refreshAssets(bool force){
     assetStatus_->setText(QString("%1 models  /  %2 missing models  /  %3 missing PNGs  /  %4")
         .arg(assets_->loadedModels.size()).arg(assets_->missingModels.size())
         .arg(assets_->missingTextures.size()).arg(QFileInfo(sourcePath_).fileName()));
+    if(!assets_->itemWarnings.isEmpty())assetStatus_->setText(assetStatus_->text()+" / "+assets_->itemWarnings.first());
     assetStatus_->setToolTip((assets_->missingModels+assets_->missingTextures+
-                             assets_->warnings).mid(0,50).join("\n"));
+                             assets_->warnings+assets_->itemWarnings).mid(0,50).join("\n"));
 }
 bool AnimationWorkspace::loadAssetSource(const QString& path,QString& error,bool remember){
     error.clear();
@@ -637,8 +700,9 @@ void AnimationWorkspace::changeMachine(const QString& machine){
     manifest_=nextManifest;scene_=nextScene;acceptedMachine_=machine;
     hasSavedRuntime_=true;
     assets_.reset();previewAngles_.clear();
-    rebuildAuthoredGeometry();
+    itemEditor_->resetPreview(machine);
     refreshComponents();refreshInputs();
+    rebuildAuthoredGeometry();
     refreshAssets();
     emit animationChanged(metadata());
 }
@@ -651,14 +715,14 @@ bool AnimationWorkspace::saveChanges(QJsonObject m,QJsonObject s,const QString& 
     }
     manifest_=std::move(m);scene_=std::move(s);
     hasSavedRuntime_=true;
-    rebuildAuthoredGeometry();
-    refreshComponents();refreshInputs();refreshAssets();
+    refreshComponents();refreshInputs();
+    rebuildAuthoredGeometry();refreshAssets();
     emit animationChanged(metadata());
     emit message(action+" saved in Studio project");
     return true;
 }
 bool AnimationWorkspace::ensureInput(QJsonObject& manifest,QJsonObject& scene,QString& id){
-    if(!id.isEmpty())return true;
+    if(!id.isEmpty())return scene.value("inputs").toObject().value(id).toObject().value("source")=="mechanical.visual_angle_degrees";
     const QString physical=previewSource_->currentText();
     if(physical.isEmpty())return false;
     QJsonObject channels=manifest.value("angle_channels").toObject();
@@ -755,8 +819,13 @@ void AnimationWorkspace::changeRotation(){
 }
 void AnimationWorkspace::tick(){
     const QString source=previewSource_->currentText();
-    if(!active_||source.isEmpty()){stopPlayback();return;}
+    if(!active_){stopPlayback();return;}
     const double elapsed=clock_.isValid()?std::clamp(clock_.restart()/1000.0,0.0,0.15):0.0;
+    itemEditor_->advance(elapsed,running_->isChecked(),overloaded_->isChecked());
+    // Processing state is not a mechanical clutch: e.g. an idle lathe can
+    // still have a spinning input shaft. Only the explicit progress preview
+    // clock freezes on a stall; keep existing mechanical playback independent.
+    if(source.isEmpty()){inspectPose();return;}
     const double angle=previewAngles_.value(source)+previewSpeed_->value()*elapsed;
     // Wrap only at a large value, not at 360: driven belts need the signed,
     // cumulative shaft angle and would visually jump if reset each turn.
@@ -764,6 +833,26 @@ void AnimationWorkspace::tick(){
     QSignalBlocker blocker(previewAngle_);
     previewAngle_->setValue(previewAngles_.value(source));
     inspectPose();
+}
+void AnimationWorkspace::exportAnimationPack(){
+    // Authored cuboid rig meshes currently preview only: never export them as
+    // though their model JSON existed in Minecraft.
+    if(!authoredMeshes_.empty()){
+        QMessageBox::warning(this,"Unexported authored geometry",
+            "This rig includes authored cuboids whose baked model export is not implemented. "
+            "Export is blocked rather than silently referencing different Java geometry.");return;
+    }
+    const QString directory=QFileDialog::getExistingDirectory(this,"Export runtime animation resource-pack folder");
+    if(directory.isEmpty())return;
+    QString error;QStringList warnings;
+    if(!VisualContract::exportPair(directory,machine_->currentText(),manifest_,scene_,error,&warnings)){
+        QMessageBox::warning(this,"Animation export failed",error);return;
+    }
+    // A resource-pack folder is directly loadable by Forge 1.20.1. Game assets
+    // and machine inventory remain provided by Minecraft and the installed mod.
+    status_->setText("Resource-pack folder exported. Reload in Forge and verify the real machine; preview choices were not exported.");
+    if(!warnings.isEmpty())status_->setToolTip(warnings.join("\n"));
+    emit message("Animation pack exported: "+directory);
 }
 void AnimationWorkspace::stopPlayback(){
     if(timer_)timer_->stop();

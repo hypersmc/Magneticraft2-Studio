@@ -28,6 +28,9 @@ public:
                            QString& error,QStringList* warnings=nullptr);
     static QStringList availableAngles(const QString& machine);
     static QStringList availableIntegers(const QString& machine);
+    static QStringList availableScalars(const QString& machine);
+    static QStringList availableItems(const QString& machine);
+    static QStringList availableStates(const QString& machine);
 
     // Deterministic preview sampling of Java-driven visual data; *not* a new
     // animation clock. The caller supplies physical Java source angles.
@@ -36,7 +39,9 @@ public:
     static QJsonObject sample(const QJsonObject& manifest,const QJsonObject& scene,
                               const QMap<QString,double>& physicalAngles,
                               bool running,bool overloaded,bool worn,int wearStage,
-                              QString& error);
+                              QString& error,
+                              const QMap<QString,double>& physicalScalars={},
+                              const QMap<QString,QString>& physicalItems={});
 };
 
 } // namespace studio

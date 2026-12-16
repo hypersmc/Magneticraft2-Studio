@@ -2,6 +2,9 @@
 #include "io/BlockModelImport.hpp"
 #include "io/RigBeltMesh.hpp"
 #include "io/VisualContract.hpp"
+#include "io/ItemPreviewMesh.hpp"
+#include <QBuffer>
+#include <QImageReader>
 
 #include <QDir>
 #include <QFile>
@@ -29,15 +32,24 @@ QString resourcePath(const QString& resource){
 }
 class Resolver {
 public:
-    explicit Resolver(const AssetSource& source):source_(source){}
+    explicit Resolver(const AssetSource& source):sources_{&source}{}
+    explicit Resolver(std::vector<const AssetSource*> sources):sources_(std::move(sources)),items_(true){}
     bool get(const QString& id,QJsonObject& resolved,QString& reason,int depth=0){
+        if(items_ && id=="minecraft:builtin/generated"){
+            resolved=QJsonObject{{"_studio_generated",true}};return true;
+        }
         if(!resourceId(id)){reason="Invalid model resource: "+id;return false;}
         if(depth>32){reason="Model inheritance exceeds 32 levels: "+id;return false;}
         if(cache_.contains(id)){resolved=cache_.value(id);return true;}
         if(visiting_.contains(id)){reason="Cyclic model inheritance at "+id;return false;}
         visiting_.insert(id);
         QByteArray bytes;QString readError;
-        if(!source_.read(resourcePath(id),bytes,readError,4*1024*1024)){
+        bool found=false;
+        for(const auto* source:sources_){
+            if(source->read(resourcePath(id),bytes,readError,4*1024*1024)){found=true;break;}
+            if(!readError.isEmpty())break;
+        }
+        if(!found){
             reason=readError.isEmpty()?"Missing baked model "+id:
                 "Cannot read model "+id+": "+readError;
             visiting_.remove(id);return false;
@@ -49,6 +61,10 @@ public:
             visiting_.remove(id);return false;
         }
         const auto child=doc.object();
+        if(items_ && child.contains("loader")){
+            reason="Custom Forge item loaders need Minecraft runtime preview: "+id;
+            visiting_.remove(id);return false;
+        }
         QJsonObject base;
         if(child.value("parent").isString()){
             QString parent=child.value("parent").toString();
@@ -68,12 +84,18 @@ public:
         if(child.contains("elements"))base["elements"]=child.value("elements");
         base["textures"]=textures;
         if(child.contains("ambientocclusion"))base["ambientocclusion"]=child.value("ambientocclusion");
+        auto display=base.value("display").toObject();
+        const auto childDisplay=child.value("display").toObject();
+        for(auto it=childDisplay.begin();it!=childDisplay.end();++it)display[it.key()]=it.value();
+        base["display"]=display;
+        if(child.contains("overrides"))base["overrides"]=child.value("overrides");
         visiting_.remove(id);
         cache_[id]=base;
         resolved=base;return true;
     }
 private:
-    const AssetSource& source_;
+    std::vector<const AssetSource*> sources_;
+    bool items_=false;
     QHash<QString,QJsonObject> cache_;
     QSet<QString> visiting_;
 };
@@ -207,6 +229,120 @@ bool RigAssetLoader::load(const QString& selected,const QJsonObject& scene,RigAs
     output=std::move(assets);
     output.error.clear();
     return true;
+}
+bool RigAssetLoader::addItemPreviews(RigAssets& assets,const QString& modPath,
+                                     const QString& vanillaPath,const QJsonObject& manifest,
+                                     const QJsonObject& scene,const QMap<QString,QString>& items){
+    AssetSource mod,vanilla;
+    std::vector<const AssetSource*> sources;
+    QString error;
+    if(!modPath.isEmpty() && mod.open(modPath,error))sources.push_back(&mod);
+    if(!vanillaPath.isEmpty() && vanilla.open(vanillaPath,error))sources.push_back(&vanilla);
+    const auto channels=manifest.value("item_channels").toObject();
+    const auto components=scene.value("components").toObject();
+    if(sources.empty()){
+        assets.itemWarnings<<"Select local mod and/or Minecraft assets to preview actual item models";
+        return false;
+    }
+    Resolver resolver(sources);
+    // One decoding pass per asset change, never during timeline scrubbing.
+    auto read=[&](const QString& path,QByteArray& bytes,QString& message,qsizetype limit){
+        for(const auto* source:sources){
+            if(source->read(path,bytes,message,limit))return true;
+            if(!message.isEmpty())return false;
+        }
+        message="Missing item resource "+path;return false;
+    };
+    auto textureId=[](QString id,const QJsonObject& aliases){
+        QSet<QString> seen;
+        while(id.startsWith('#')){
+            if(seen.contains(id))return QString();
+            seen.insert(id);id=aliases.value(id.mid(1)).toString();
+        }
+        if(!id.isEmpty()&&!id.contains(':'))id.prepend("minecraft:");
+        return resourceId(id)?id:QString();
+    };
+    auto loadTexture=[&](const QString& id,QImage& image)->bool{
+        if(!resourceId(id)){error="Invalid item texture alias";return false;}
+        QByteArray bytes;
+        const auto embedded=assets.textureProject.textures.find(id.toStdString());
+        if(embedded!=assets.textureProject.textures.end())bytes=QByteArray::fromBase64(QByteArray::fromStdString(embedded->second));
+        else if(!read("assets/"+id.section(':',0,0)+"/textures/"+id.section(':',1)+".png",bytes,error,8*1024*1024))return false;
+        QBuffer buffer(&bytes);buffer.open(QIODevice::ReadOnly);
+        QImageReader reader(&buffer,"PNG");
+        const auto size=reader.size();
+        if(!size.isValid()||size.width()>4096||size.height()>4096){error="Invalid/oversized item PNG "+id;return false;}
+        image=reader.read();
+        if(image.isNull()){error="Cannot decode item PNG "+id;return false;}
+        if(embedded==assets.textureProject.textures.end()){
+            qsizetype bytesUsed=0;
+            for(const auto& entry:assets.textureProject.textures)bytesUsed+=qsizetype(entry.second.size()*3/4);
+            if(assets.textureProject.textures.size()>=256||bytesUsed+bytes.size()>36LL*1024*1024){
+                error="Item PNG exceeds preview texture budget";return false;
+            }
+            assets.textureProject.textures[id.toStdString()]=bytes.toBase64().toStdString();
+        }
+        QByteArray metadata;QString metadataError;
+        if(read("assets/"+id.section(':',0,0)+"/textures/"+id.section(':',1)+".png.mcmeta",metadata,metadataError,1024*1024)){
+            error=id+": animated PNG preview is unsupported; no misleading stretched substitute rendered";
+            return false;
+        }
+        return true;
+    };
+    bool complete=true;
+    for(auto it=components.begin();it!=components.end();++it){
+        const auto item=it.value().toObject().value("item").toObject();
+        if(item.isEmpty())continue;
+        const QString physical=channels.value(item.value("input").toString()).toString();
+        const QString id=items.value(physical);
+        if(id.isEmpty())continue; // A real empty slot renders nothing.
+        if(!resourceId(id)){assets.itemWarnings<<it.key()+": invalid representative item ID "+id;complete=false;continue;}
+        const QString modelId=id.section(':',0,0)+":item/"+id.section(':',1);
+        QJsonObject model;
+        if(!resolver.get(modelId,model,error)){
+            assets.itemWarnings<<it.key()+": "+error;complete=false;continue;
+        }
+        if(!model.value("overrides").toArray().isEmpty())
+            assets.itemWarnings<<id+": preview uses base item model; Java resolves actual ItemStack/NBT overrides in-game";
+        Geometry mesh;
+        bool valid=true;
+        if(model.value("_studio_generated").toBool()){
+            const auto textures=model.value("textures").toObject();
+            bool any=false;
+            for(int layer=0;layer<5;++layer){
+                const QString key="layer"+QString::number(layer);
+                if(!textures.contains(key))continue;
+                const auto texture=textureId(textures.value(key).toString(),textures);
+                QImage image;
+                if(!loadTexture(texture,image)||!ItemPreviewMesh::appendGenerated(mesh,image,texture.toStdString(),error)){
+                    valid=false;break;
+                }
+                any=true;
+            }
+            if(!any){valid=false;error="Generated item has no layer0..4 textures";}
+        }else{
+            Project project=makeProject("Representative item",{3,3,3});project.cells.clear();
+            const auto parsed=importBlockModel(QJsonDocument(model).toJson(QJsonDocument::Compact),project,id,{});
+            if(!parsed.error.isEmpty()){error=parsed.error;valid=false;}
+            else{
+                project.parts=parsed.parts;
+                assets.itemWarnings.append(parsed.warnings);
+                for(const auto& texture:referencedTextureIds(project)){
+                    QImage image;
+                    if(!loadTexture(texture,image)){valid=false;break;}
+                }
+                if(valid){
+                    BuildOptions options;options.showGrid=false;options.showConstruction=false;options.showFormed=true;
+                    mesh=buildGeometry(project,options);
+                }
+            }
+        }
+        if(valid)valid=ItemPreviewMesh::applyDisplay(mesh,model.value("display").toObject(),item.value("display_context").toString("none"),error);
+        if(!valid){assets.itemWarnings<<it.key()+": "+error;complete=false;continue;}
+        assets.models["__item/"+it.key().toStdString()]=std::move(mesh);
+        assets.loadedModels<<modelId;
+    }
+    return complete;
 }
 TextureAssetReport RigAssetLoader::addTextures(RigAssets& assets,const QString& source){
     auto report=importTextureAssets(assets.textureProject,source);

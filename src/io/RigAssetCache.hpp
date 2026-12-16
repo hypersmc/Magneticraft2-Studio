@@ -19,11 +19,14 @@ public:
                                          const QString& machine,
                                          const QJsonObject& scene,
                                          const QString& vanillaSource,
-                                         QString& error);
+                                         QString& error,
+                                         const QJsonObject& manifest={},
+                                         const QMap<QString,QString>& previewItems={});
     void invalidate(const QString& source);
 private:
     QString cacheKey(const QString& source,const QString& machine,
-                     const QJsonObject& scene,const QString& vanilla) const;
+                     const QJsonObject& scene,const QString& vanilla,
+                     const QJsonObject& manifest,const QMap<QString,QString>& items) const;
     std::map<QString,std::shared_ptr<const RigAssets>> cached_;
     std::deque<QString> order_;
     // Keep all six current runtime-v1 machine examples warm in one session.

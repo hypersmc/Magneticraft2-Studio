@@ -18,11 +18,23 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: hypersmc/magneticraft2-1.20.x
-          ref: 5e5cb3440daa8bd642574c5f473bc5028fecfcb0
+          ref: d863ce3c9e1ad82594297daf87c04c227590920b
           path: .contract-mod
           persist-credentials: false
       - name: Java item and progress reference contract
         run: node .contract-mod/tools/animation/check-item-progress-contract.mjs
+      - name: Install native export and Java contract dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ qt6-base-dev libqt6opengl6-dev libgoogle-gson-java
+      - name: Build the real Studio export/evaluator regression target
+        run: |
+          cmake -S . -B build-contract -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build-contract --target studio-item-progress-tests --parallel 2
+      - name: Generate Studio packs and compare actual unmodified Java sources
+        run: |
+          ./build-contract/studio-item-progress-tests contract-evidence/exports
+          python3 tools/animation/verify-java-item-progress.py --mod-root .contract-mod --exports contract-evidence/exports
       - name: Preserve reproducible source inputs
         if: always()
         run: |
