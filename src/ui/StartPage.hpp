@@ -4,6 +4,8 @@
 #include <QStringList>
 
 class QListWidget;
+class QLabel;
+class QFrame;
 
 namespace studio {
 
@@ -15,8 +17,10 @@ class StartPage final : public QWidget {
 public:
     explicit StartPage(QWidget* parent = nullptr);
     void setRecentProjects(const QStringList& paths);
+    void setActiveProject(const QString& name,const QString& detail,bool available);
 
 signals:
+    void resumeProjectRequested();
     void createJavaBlockRequested();
     void createMultiblockRequested();
     void openProjectRequested();
@@ -25,6 +29,9 @@ signals:
 
 private:
     QListWidget* recentList_ = nullptr;
+    QFrame* activeProjectCard_=nullptr;
+    QLabel* activeProjectName_=nullptr;
+    QLabel* activeProjectDetail_=nullptr;
 };
 
 } // namespace studio

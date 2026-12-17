@@ -2,11 +2,16 @@
 #include "ui/Theme.hpp"
 #include "ui/StartPage.hpp"
 #include <QPushButton>
+#include <QAction>
+#include <QToolBar>
+#include <QTabWidget>
 #include "ui/Viewport.hpp"
 #include "ui/UvFaceOverview.hpp"
 #include "ui/UvEditor.hpp"
 #include "ui/AnimationWorkspace.hpp"
 #include "io/VisualContract.hpp"
+#include "io/ProjectIO.hpp"
+#include <QTemporaryDir>
 #include <QDoubleSpinBox>
 #include <QJsonObject>
 #include <QJsonArray>
@@ -50,6 +55,8 @@ int main(int argc,char** argv){
     auto* example=home->findChild<QPushButton*>("ExampleWorkshop");
     auto* washer=home->findChild<QPushButton*>("ExampleOreWasher");
     auto* sifter=home->findChild<QPushButton*>("ExampleSifter");
+    auto* resume=home->findChild<QPushButton*>("ResumeProjectFromHome");
+    if(!resume||resume->isVisible()){qCritical("No project should be resumable at startup");return 34;}
     if(!newJava||!example||!washer||!sifter){qCritical("Start page project and examples missing");return 11;}
     qInfo("UX CHECKPOINT: new Java block");
     newJava->click();QTest::qWait(250);
@@ -57,7 +64,10 @@ int main(int argc,char** argv){
         qCritical("Java model card did not create the right project type");return 12;
     }
     editor.openHome();QTest::qWait(100);
-    if(!editor.isAtHome()){qCritical("Home navigation failed");return 13;}
+    if(!editor.isAtHome()||!resume->isVisible()){qCritical("Home navigation failed");return 13;}
+    resume->click();QTest::qWait(100);
+    if(editor.isAtHome()||editor.projectKind()!=ProjectKind::JavaBlock){qCritical("Clean project did not resume");return 35;}
+    editor.openHome();QTest::qWait(100);
     qInfo("UX CHECKPOINT: workshop example");
     example->click();QTest::qWait(600);
     if(editor.isAtHome()||editor.projectKind()!=ProjectKind::Multiblock){
@@ -72,9 +82,12 @@ int main(int argc,char** argv){
     auto* viewport=editor.findChild<Viewport*>();
     if(!build||!model||!uv||!rail||!search||!tree||!viewport){qCritical("Editor redesign controls are missing");return 2;}
     if(!viewport->rendererReady()){qCritical("OpenGL renderer not initialized");return 3;}
+    const auto headerPosition=model->mapToGlobal(QPoint(0,0));
     build->click();QTest::qWait(150);
+    if(model->mapToGlobal(QPoint(0,0))!=headerPosition){qCritical("Global header moved in Build");return 36;}
     if(rail->isVisible() || !build->isChecked()){qCritical("Build workspace layout did not activate");return 4;}
     model->click();QTest::qWait(150);
+    if(model->mapToGlobal(QPoint(0,0))!=headerPosition){qCritical("Global header moved in Model");return 37;}
     if(!rail->isVisible() || !model->isChecked()){qCritical("Model workspace tool rail missing");return 5;}
     search->setText("drum");QTest::qWait(30);
     bool drum=false;
@@ -98,6 +111,7 @@ int main(int argc,char** argv){
     }
     qInfo("UX CHECKPOINT: UV workspace");
     uv->click();QTest::qWait(250);
+    if(model->mapToGlobal(QPoint(0,0))!=headerPosition){qCritical("Global header moved in UV");return 38;}
     auto* texture=editor.findChild<QDockWidget*>("TextureDock");
     auto* overview=editor.findChild<UvFaceOverview*>("UvFaceOverview");
     auto* atlas=editor.findChild<UvEditor*>("UvCanvas");
@@ -121,6 +135,7 @@ int main(int argc,char** argv){
     if(!animate||!animation){qCritical("Missing integrated Animate workspace");return 18;}
     qInfo("UX CHECKPOINT: opening Animate tab");
     animate->click();QTest::qWait(150);
+    if(model->mapToGlobal(QPoint(0,0))!=headerPosition){qCritical("Global header moved in Animate");return 39;}
     if(!animate->isChecked()||!animation->isVisible()||!viewport->isVisible()){
         qCritical("Animate did not reuse the existing visible 3D viewport");return 19;
     }
@@ -213,6 +228,47 @@ int main(int argc,char** argv){
     if(argc>3 && !editor.grab().save(QString::fromLocal8Bit(argv[3]))){
         qCritical("Could not capture integrated Animate workspace");return 29;
     }
+    // Home is a suspended editing surface, not a document replacement.
+    const auto retained=animation->metadata();
+    const auto dirtyTitle=editor.windowTitle();
+    editor.openHome();QTest::qWait(150);
+    if(!editor.isAtHome()||!resume->isVisible()||unexpectedModal){qCritical("Home prompted or lost the dirty project");return 40;}
+    // Attempt a genuinely destructive operation and cancel it.
+    auto cancelNext=[&](){
+        QTimer::singleShot(0,&editor,[](){
+            if(auto* box=qobject_cast<QMessageBox*>(QApplication::activeModalWidget()))
+                box->button(QMessageBox::Cancel)->click();
+        });
+    };
+    modalWatch.stop();
+    cancelNext();newJava->click();QTest::qWait(80);
+    if(!editor.isAtHome()||!resume->isVisible()||editor.projectKind()!=ProjectKind::Multiblock){
+        qCritical("Cancelled replacement lost active document");return 41;
+    }
+    QTemporaryDir replacement;
+    QString replacementError;
+    const auto replacementPath=replacement.filePath("replacement.json");
+    if(!replacement.isValid()||!ProjectIO::write(replacementPath,makeJavaBlockProject("Replacement"),{},replacementError))return 47;
+    cancelNext();editor.openPath(replacementPath);QTest::qWait(80);
+    if(!editor.isAtHome()||!resume->isVisible()||editor.projectKind()!=ProjectKind::Multiblock){qCritical("Cancelled open lost active document");return 48;}
+    cancelNext();
+    if(editor.close()){qCritical("Closing from Home ignored unsaved changes");return 42;}
+    modalWatch.start(75);
+    resume->click();QTest::qWait(200);
+    if(editor.isAtHome()||!animate->isChecked()||!animation->isVisible()||
+       animation->metadata()!=retained||editor.windowTitle()!=dirtyTitle){
+        qCritical("Home resume lost animation metadata, workspace or dirty state");return 43;
+    }
+    QAction *undo=nullptr,*redo=nullptr;
+    for(auto* a:editor.findChildren<QAction*>()){
+        if(a->text()=="Undo")undo=a;
+        if(a->text()=="Redo")redo=a;
+    }
+    if(!undo||!redo||!undo->isEnabled()){qCritical("Undo history was lost on Home");return 44;}
+    undo->trigger();QTest::qWait(100);
+    if(animation->metadata()==retained||!redo->isEnabled()){qCritical("Undo after resuming failed");return 45;}
+    redo->trigger();QTest::qWait(100);
+    if(animation->metadata()!=retained){qCritical("Redo after resuming failed");return 46;}
     qInfo("UX CHECKPOINT: leave Animate");
     model->click();QTest::qWait(130);
     if(animation->isVisible()||!model->isChecked()||!viewport->isVisible()){

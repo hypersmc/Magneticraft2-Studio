@@ -135,6 +135,7 @@ void MainWindow::buildUI(){
     rootLayout->addWidget(toolRail_);
 
     auto* canvasShell=new QWidget(central);
+    canvasShell->setObjectName("EditorCanvasShell");
     auto* canvasLayout=new QVBoxLayout(canvasShell);
     canvasLayout->setContentsMargins(0,0,0,0);canvasLayout->setSpacing(0);
     auto* sceneHeader=new QFrame(canvasShell);sceneHeader->setObjectName("SceneHeader");
@@ -561,6 +562,7 @@ void MainWindow::refreshTexturePanel(){
         uvImageKey_.clear();cachedUvImage_=QImage();
         uvCanvas_->setEnabled(false);uvCanvas_->setImage({});uvCanvas_->setRect({0,0,1,1});
         uvCanvas_->setFaceOverlays({},-1);
+        for(int i=0;i<4;i++){QSignalBlocker blocker(uvNumbers_[i]);uvNumbers_[i]->setValue(i<2?0:1);}
         uvFaceOverview_->clear();
         textureInfo_->setText("Select a formed-model cuboid to view all six face textures.");
         return;
@@ -715,20 +717,22 @@ void MainWindow::applyUvNumbers(){
 void MainWindow::createMenus(){
     auto* file=menuBar()->addMenu("&File");
     file->addAction("Home / Start",QKeySequence("Ctrl+Shift+H"),this,&MainWindow::openHome);
+    resumeAction_=file->addAction("Resume project",QKeySequence("Ctrl+Shift+R"),this,&MainWindow::resumeProject);
     file->addAction("New project...",QKeySequence::New,this,&MainWindow::createNew);
     file->addAction("New Java block model...",this,&MainWindow::createJavaBlock);
     file->addAction("New Magneticraft2 multiblock...",this,&MainWindow::createMultiblock);
     file->addAction("Open Studio project...",QKeySequence::Open,this,&MainWindow::openDialog);
-    file->addAction("Save project",QKeySequence::Save,this,&MainWindow::save);
-    file->addAction("Save project as...",QKeySequence::SaveAs,this,&MainWindow::saveAs);
+    saveAction_=file->addAction("Save project",QKeySequence::Save,this,&MainWindow::save);
+    saveAsAction_=file->addAction("Save project as...",QKeySequence::SaveAs,this,&MainWindow::saveAs);
     file->addSeparator();
     auto* examples=file->addMenu("Examples");
     examples->addAction("Mechanical Ore Washer (real model)",this,[this](){openExample("washer");});
     examples->addAction("Mechanical Sifter (construction)",this,[this](){openExample("sifter");});
     examples->addAction("Workshop demonstration",this,[this](){openExample("workshop");});
     examples->addAction("Copper casing (Java block)",this,[this](){openExample("casing");});
+    const auto editorActionStart=file->actions().size();
     file->addAction("Import Minecraft model JSON...",QKeySequence("Ctrl+I"),this,&MainWindow::importBlockModels);
-    file->addAction("Inspect Magneticraft2 native mesh...",this,&MainWindow::inspectNativeMesh);
+    auto* inspectAction=file->addAction("Inspect Magneticraft2 native mesh...",this,&MainWindow::inspectNativeMesh);
     file->addAction("Import texture PNG...",this,&MainWindow::importPngTexture);
     file->addAction("Load Minecraft asset JAR / resource-pack ZIP...",this,&MainWindow::importMinecraftAssetJar);
     file->addAction("Load unpacked texture assets folder...",this,&MainWindow::importMinecraftAssetFolder);
@@ -769,6 +773,8 @@ void MainWindow::createMenus(){
             "and Gear V2 motion inputs. Studio has NOT generated the animated meshes "
             "in that legacy export. Use the ANIMATE workspace for native v1 preview.");
     });
+    for(auto* action:file->actions().mid(editorActionStart))
+        if(action!=inspectAction&&!action->isSeparator())editorOnlyActions_.push_back(action);
     file->addSeparator();file->addAction("Quit",QKeySequence::Quit,this,&QWidget::close);
 
     auto* edit=menuBar()->addMenu("&Edit");
@@ -789,6 +795,14 @@ void MainWindow::createMenus(){
     view->addAction("Frame selected part",QKeySequence("Shift+F"),viewport_,&Viewport::focusSelected);
     view->addSeparator();
     view->addAction("Reset workspace layout",this,&MainWindow::resetWorkspaceLayout);
+    for(auto* menu:{edit,view}){
+        for(auto* action:menu->actions()){
+            if(action==undoAction_||action==redoAction_||action->isSeparator())continue;
+            editorOnlyActions_.push_back(action);
+            if(action->menu())for(auto* child:action->menu()->actions())editorOnlyActions_.push_back(child);
+        }
+        editorOnlyActions_.push_back(menu->menuAction());
+    }
     auto* help=menuBar()->addMenu("&Help");
     help->addAction("About Magneticraft2 Studio",this,[this](){
         QMessageBox::about(this,"Magneticraft2 Studio",
@@ -914,11 +928,12 @@ void MainWindow::createMenus(){
     railHint->setAlignment(Qt::AlignCenter);railHint->setObjectName("MicroLabel");
     railLayout_->addWidget(railHint);
 
-    // The contextual row must occupy its own line. On 1280px displays the
-    // previous combined header squeezed view/snap controls off-screen.
-    addToolBarBreak(Qt::TopToolBarArea);
-    modelToolbar_=addToolBar("Modeling context");
-    modelToolbar_->setObjectName("ModelAuthoringToolbar");
+    // Context controls belong inside the editor canvas, not the global toolbar.
+    // Restoring older Qt dock state can no longer merge them into the header.
+    auto* canvasShell=findChild<QWidget*>("EditorCanvasShell");
+    modelToolbar_=new QToolBar("Modeling context",canvasShell);
+    static_cast<QVBoxLayout*>(canvasShell->layout())->insertWidget(1,modelToolbar_);
+    modelToolbar_->setObjectName("ModelContextBar");
     modelToolbar_->setMovable(false);modelToolbar_->setFloatable(false);
     modelToolbar_->addWidget(new QLabel("SNAP",this));
     snap_=new QComboBox(this);snap_->setObjectName("SnapSelect");
@@ -948,7 +963,7 @@ void MainWindow::createMenus(){
         const char t=char(tool_->currentData().toInt());
         viewport_->setTool(t);
         if(t=='b' && viewPreset_->currentIndex()>=2)viewPreset_->setCurrentIndex(1);
-        drawHeight_->setEnabled(t=='b');
+        drawHeight_->setEnabled(t=='b'&&mode_->currentIndex()==1&&!uvWorkspace_&&!animateWorkspace_);
         syncWorkspaceChrome();
     });
     connect(axis_,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int){viewport_->setAxis(char(axis_->currentData().toInt()));});
@@ -1056,6 +1071,8 @@ void MainWindow::refreshInspector(){
         for(int i=0;i<3;i++){from_[i]->setValue(f[i]);to_[i]->setValue(t[i]);angle_[i]->setValue(a[i]);pivot_[i]->setValue(pivot[i]);}
     }else {
         partName_->clear();groupName_->clear();texture_->clear();visible_->setChecked(false);
+        material_->setCurrentIndex(-1);
+        for(int i=0;i<3;i++){from_[i]->setValue(0);to_[i]->setValue(0);angle_[i]->setValue(0);pivot_[i]->setValue(0);}
     }
     updating_=false;
     refreshTexturePanel();
@@ -1107,7 +1124,7 @@ void MainWindow::refreshScene(){
     }
 }
 void MainWindow::updateTitle(){
-    setWindowTitle(QString("%1%2  —  Magneticraft2 Studio")
+    if(!atHome_)setWindowTitle(QString("%1%2  —  Magneticraft2 Studio")
         .arg(q(project_.name),dirty_?" *":""));
     if(projectHeading_)projectHeading_->setText(q(project_.name)+(dirty_?"  •":""));
     if(projectContext_){
@@ -1120,7 +1137,7 @@ void MainWindow::updateTitle(){
             projectContext_->setToolTip("Pinned runtime: "+q(target->id)+"\nThis profile describes supported contracts, not the identity of a loaded asset JAR.");
         }
     }
-    undoAction_->setEnabled(!undo_.empty());redoAction_->setEnabled(!redo_.empty());
+    updateNavigation();
 }
 void MainWindow::refreshAll(){
     layerSpinner_->setRange(0,project_.dimensions[1]-1);
@@ -1200,22 +1217,23 @@ void MainWindow::switchWorkspace(){
     if(animationPanel_)animationPanel_->setVisible(animated);
     if(toolRail_)toolRail_->setVisible(isModel&&!uvWorkspace_&&!animated);
     if(uvWorkspacePanel_)uvWorkspacePanel_->setVisible(isModel&&uvWorkspace_);
-    if(textureDock_)textureDock_->setVisible(isModel&&!animated);
+    if(textureDock_)textureDock_->setVisible(!atHome_&&isModel&&!animated);
     if(auto* properties=findChild<QDockWidget*>("PropertiesDock"))
-        properties->setVisible(!animated);
+        properties->setVisible(!atHome_&&!animated);
     if(workspaceBuild_)workspaceBuild_->setEnabled(project_.kind!=ProjectKind::JavaBlock);
     if(ghost_)ghost_->setEnabled(project_.kind!=ProjectKind::JavaBlock);
-    if(snap_)snap_->setEnabled(isModel);
+    const bool modeling=isModel&&!uvWorkspace_&&!animated;
+    if(snap_)snap_->setEnabled(modeling);
     if(workPlane_) {
-        workPlane_->setEnabled(isModel);
+        workPlane_->setEnabled(modeling);
         workPlane_->setRange(project_.kind==ProjectKind::JavaBlock?0.0:-100000.0,
                              project_.kind==ProjectKind::JavaBlock?3.0:100000.0);
     }
-    if(drawHeight_)drawHeight_->setEnabled(isModel&&tool_->currentData().toInt()==int('b'));
+    if(drawHeight_)drawHeight_->setEnabled(modeling&&tool_->currentData().toInt()==int('b'));
     if(ghost_)ghost_->setEnabled(isModel&&project_.kind!=ProjectKind::JavaBlock);
-    if(modelToolbar_)modelToolbar_->setVisible(isModel&&!uvWorkspace_&&!animated);
+    if(modelToolbar_)modelToolbar_->show();
     if(workspaceAnimate_)workspaceAnimate_->setEnabled(project_.kind!=ProjectKind::JavaBlock);
-    if(animationPanel_)animationPanel_->activate(animated);
+    if(animationPanel_)animationPanel_->activate(!atHome_&&animated);
     syncWorkspaceChrome();
     refreshScene();
     if(tree_)refreshPartTree();
@@ -1521,12 +1539,13 @@ void MainWindow::setupStartPage(){
     centralStack_->addWidget(startPage_);
     centralStack_->addWidget(editorSurface_);
     setCentralWidget(centralStack_);
+    connect(startPage_,&StartPage::resumeProjectRequested,this,&MainWindow::resumeProject);
     connect(startPage_,&StartPage::createJavaBlockRequested,this,&MainWindow::createJavaBlock);
     connect(startPage_,&StartPage::createMultiblockRequested,this,&MainWindow::createMultiblock);
     connect(startPage_,&StartPage::openProjectRequested,this,&MainWindow::openDialog);
     connect(startPage_,&StartPage::exampleRequested,this,&MainWindow::openExample);
     connect(startPage_,&StartPage::recentProjectRequested,this,[this](const QString& path){
-        if(!maybeSave())return;
+        if(hasDocument_&&!filename_.isEmpty()&&QFileInfo(path).absoluteFilePath()==QFileInfo(filename_).absoluteFilePath()){resumeProject();return;}
         openPath(path);
     });
     loadRecentProjects();
@@ -1544,31 +1563,58 @@ void MainWindow::rememberRecentProject(const QString& path){
     QSettings prefs;prefs.setValue("files/recentProjects",recentProjects_);
     if(startPage_)startPage_->setRecentProjects(recentProjects_);
 }
+void MainWindow::updateNavigation(){
+    const bool editing=hasDocument_&&!atHome_;
+    for(auto* action:editorOnlyActions_)action->setEnabled(editing);
+    if(undoAction_)undoAction_->setEnabled(editing&&!undo_.empty());
+    if(redoAction_)redoAction_->setEnabled(editing&&!redo_.empty());
+    if(saveAction_)saveAction_->setEnabled(hasDocument_);
+    if(saveAsAction_)saveAsAction_->setEnabled(hasDocument_);
+    if(resumeAction_)resumeAction_->setEnabled(atHome_&&hasDocument_);
+    if(startPage_){
+        const auto detail=(filename_.isEmpty()?QString("Not saved to disk"):QDir::toNativeSeparators(filename_))+
+            (dirty_?QString("  ·  Unsaved changes"):QString("  ·  Ready to resume"));
+        startPage_->setActiveProject(q(project_.name),detail,atHome_&&hasDocument_);
+    }
+}
 void MainWindow::openHome(){
     if(atHome_)return;
-    if(!maybeSave())return;
-    hasDocument_=false;atHome_=true;dirty_=false;
+    // Navigation is not a destructive document operation. Commit a focused
+    // inspector field, pause playback and keep the exact live document/history.
+    if(auto* focus=QApplication::focusWidget();focus&&isAncestorOf(focus))focus->clearFocus();
+    editorLayoutState_=saveState();
+    atHome_=true;
     if(startPage_)startPage_->setRecentProjects(recentProjects_);
     if(animationPanel_)animationPanel_->activate(false);
     if(centralStack_)centralStack_->setCurrentWidget(startPage_);
     for(auto* dock:findChildren<QDockWidget*>())dock->hide();
-    for(auto* bar:findChildren<QToolBar*>())bar->hide();
+    if(auto* header=findChild<QToolBar*>("StudioHeader"))header->hide();
     setWindowTitle("Magneticraft2 Studio — Home");
     if(statusMetrics_)statusMetrics_->hide();
-    statusBar()->showMessage("Choose a project type, open an example, or continue a saved project");
+    updateNavigation();
+    statusBar()->showMessage(hasDocument_?"Your project is still open. Resume it at any time.":
+        "Choose a project type, open an example, or continue a saved project");
 }
-void MainWindow::activateEditor(){
+void MainWindow::resumeProject(){
+    if(!atHome_||!hasDocument_)return;
+    activateEditor(true);
+    statusBar()->showMessage("Resumed "+q(project_.name),4000);
+}
+void MainWindow::activateEditor(bool resuming){
     if(!centralStack_)return;
+    const bool wasHome=atHome_;
     atHome_=false;
     if(statusMetrics_)statusMetrics_->show();
     centralStack_->setCurrentWidget(editorSurface_);
+    if(wasHome&&!editorLayoutState_.isEmpty())restoreState(editorLayoutState_);
     if(auto* header=findChild<QToolBar*>("StudioHeader"))header->show();
     if(auto* left=findChild<QDockWidget*>("PartsDock"))left->show();
     if(auto* right=findChild<QDockWidget*>("PropertiesDock"))right->show();
     switchWorkspace();
-    if(mode_->currentIndex()==1 && !uvWorkspace_){
+    if(!resuming&&mode_->currentIndex()==1 && !uvWorkspace_){
         if(auto* p=findChild<QDockWidget*>("PropertiesDock"))p->raise();
     }
+    updateTitle();
 }
 void MainWindow::openExample(const QString& key){
     if(key=="washer"){openOreWasherReference();return;}
@@ -1616,9 +1662,8 @@ void MainWindow::createJavaBlock(){
     activateEditor();refreshAll();viewport_->resetCamera();
 }
 void MainWindow::createMultiblock(){
-    if(!maybeSave())return;
     QString name="New Multiblock";Dimensions dims{7,5,9};
-    if(!sizeDialog(this,"Create Multiblock",name,dims,true))return;
+    if(!sizeDialog(this,"Create Multiblock",name,dims,true)||!maybeSave())return;
     uvImageKey_.clear();viewport_->invalidateTextures();
     project_=makeProject(name.toStdString(),dims);
     dirty_=false;hasDocument_=true;filename_.clear();loadedJson_={};selected_=-1;
@@ -1719,7 +1764,6 @@ bool MainWindow::openOreWasherReference(){
     return true;
 }
 void MainWindow::openDialog(){
-    if(!maybeSave())return;
     QString path=QFileDialog::getOpenFileName(this,"Open Studio / Magneticraft2 JSON",{},
         "Magneticraft2 JSON (*.json *.mcraftstudio);;All files (*)");
     if(!path.isEmpty())openPath(path);
@@ -1729,6 +1773,7 @@ void MainWindow::openPath(const QString& path){
     if(!ProjectIO::read(path,result,error)){
         QMessageBox::warning(this,"Cannot open project",error);return;
     }
+    if(!maybeSave())return;
     uvImageKey_.clear();viewport_->invalidateTextures();
     project_=std::move(result.project);loadedJson_=std::move(result.original);
     hasDocument_=true;
@@ -1741,10 +1786,12 @@ void MainWindow::openPath(const QString& path){
     if(!result.fromLegacy)rememberRecentProject(path);
 }
 void MainWindow::save(){
+    if(!hasDocument_)return;
     if(filename_.isEmpty()){saveAs();return;}
     saveTo(filename_);
 }
 void MainWindow::saveAs(){
+    if(!hasDocument_)return;
     QString path=QFileDialog::getSaveFileName(this,"Save Studio Project",filename_.isEmpty()?q(project_.id)+".mcraftstudio.json":filename_,
         "Studio project (*.mcraftstudio.json);;JSON (*.json)");
     if(path.isEmpty())return;
@@ -1766,8 +1813,8 @@ bool MainWindow::maybeSave(){
     const auto answer=QMessageBox::question(this,"Unsaved changes",
         "Save changes to this project before continuing?",
         QMessageBox::Save|QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Save);
-    if(answer==QMessageBox::Cancel)return false;
     if(answer==QMessageBox::Discard)return true;
+    if(answer!=QMessageBox::Save)return false;
     save();return !dirty_;
 }
 void MainWindow::exportDialog(){
@@ -1799,7 +1846,7 @@ void MainWindow::exportDialog(){
 void MainWindow::closeEvent(QCloseEvent* event){
     if(!maybeSave()){event->ignore();return;}
     QSettings pref;
-    pref.setValue("window/v05/geometry",saveGeometry());pref.setValue("window/v05/state",saveState());
+    pref.setValue("window/v05/geometry",saveGeometry());pref.setValue("window/v05/state",atHome_&&!editorLayoutState_.isEmpty()?editorLayoutState_:saveState());
     event->accept();
 }
 

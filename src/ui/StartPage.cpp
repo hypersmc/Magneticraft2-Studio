@@ -94,6 +94,19 @@ StartPage::StartPage(QWidget* parent):QWidget(parent) {
     content->addWidget(label("A Minecraft modeling workspace for individual blocks, large multiblocks and everything in between.",
                              "StartHeroSubtitle",surface));
     content->addSpacing(15);
+    activeProjectCard_=new QFrame(surface);activeProjectCard_->setObjectName("StartCard");
+    auto* activeLayout=new QHBoxLayout(activeProjectCard_);
+    activeLayout->setContentsMargins(20,16,20,16);
+    auto* activeText=new QVBoxLayout;
+    activeText->addWidget(label("CURRENT PROJECT","StartSectionTitle",activeProjectCard_));
+    activeProjectName_=label("","StartCardTitle",activeProjectCard_);activeProjectName_->setWordWrap(true);activeText->addWidget(activeProjectName_);
+    activeProjectDetail_=label("","StartCardDescription",activeProjectCard_);activeText->addWidget(activeProjectDetail_);
+    activeLayout->addLayout(activeText,1);
+    auto* resume=new QPushButton("Resume project",activeProjectCard_);
+    resume->setObjectName("ResumeProjectFromHome");resume->setProperty("primaryStartAction",true);
+    activeLayout->addWidget(resume);
+    content->addWidget(activeProjectCard_);activeProjectCard_->hide();
+    connect(resume,&QPushButton::clicked,this,&StartPage::resumeProjectRequested);
     content->addWidget(label("NEW PROJECT","StartSectionTitle",surface));
     auto* createGrid=new QGridLayout;
     createGrid->setHorizontalSpacing(16);
@@ -162,6 +175,12 @@ StartPage::StartPage(QWidget* parent):QWidget(parent) {
     content->addStretch();
     scroll->setWidget(surface);
     outer->addWidget(scroll);
+}
+
+void StartPage::setActiveProject(const QString& name,const QString& detail,bool available){
+    activeProjectName_->setText(name);
+    activeProjectDetail_->setText(detail);
+    activeProjectCard_->setVisible(available);
 }
 
 void StartPage::setRecentProjects(const QStringList& paths) {

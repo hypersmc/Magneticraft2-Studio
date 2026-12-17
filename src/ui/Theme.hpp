@@ -9,7 +9,7 @@ QMenuBar::item:selected, QMenu::item:selected { background: #354251; color: #fff
 QMenu { border: 1px solid #3c4957; padding: 5px; }
 QMenu::item { padding: 6px 32px 6px 16px; }
 QToolBar#StudioHeader { background: #19232d; border: 0; border-bottom: 1px solid #2c3945; padding: 9px 12px; spacing: 7px; }
-QToolBar#ModelAuthoringToolbar { background: #151f28; border: 0; border-bottom: 1px solid #293644; padding: 5px 12px; spacing: 8px; }
+QToolBar#ModelContextBar { background: #151f28; border: 0; border-bottom: 1px solid #293644; padding: 5px 12px; spacing: 8px; }
 QLabel#Brand { color: #edb17a; font-size: 12pt; font-weight: 800; letter-spacing: 1px; padding-right: 12px; }
 QLabel#ProjectHeading { color: #ebf0f3; font-size: 11pt; font-weight: 700; }
 QLabel#ProjectContext { color: #899ca9; font-size: 9pt; }
@@ -43,6 +43,7 @@ QComboBox QAbstractItemView { background: #202d37; selection-background-color: #
 QPushButton, QToolButton { background: #283744; color: #e2eaf1; border: 1px solid #344857; border-radius: 6px; padding: 8px 12px; }
 QPushButton:hover, QToolButton:hover { background: #34485a; border-color: #557084; }
 QPushButton:pressed { background: #405668; }
+QPushButton:disabled, QToolButton:disabled, QComboBox:disabled, QLineEdit:disabled, QDoubleSpinBox:disabled, QSpinBox:disabled, QCheckBox:disabled { color: #687b89; }
 QPushButton#PrimaryAction { color: #24180f; background: #e0a06a; border-color: #e0a06a; font-weight: 800; }
 QPushButton#PrimaryAction:hover { background: #f5b985; }
 QGroupBox { border: 1px solid #2d3d4a; border-radius: 8px; margin-top: 14px; padding: 12px 10px 10px; font-weight: 700; color: #c6d5df; }

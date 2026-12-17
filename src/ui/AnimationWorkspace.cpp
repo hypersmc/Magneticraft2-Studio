@@ -40,7 +40,7 @@ namespace {
 QDoubleSpinBox* spin(QWidget* parent,double low,double high,double step,int decimals=3){
     auto* s=new QDoubleSpinBox(parent);
     s->setRange(low,high);s->setSingleStep(step);s->setDecimals(decimals);
-    s->setKeyboardTracking(false);
+    s->setKeyboardTracking(false);s->setMinimumHeight(30);
     return s;
 }
 QJsonArray point3(QDoubleSpinBox* const v[3]){
@@ -192,13 +192,16 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     frame->setMinimumHeight(29);
     columns->addWidget(pivotBox,1);
     auto* tabs=new QTabWidget(this);tabs->setObjectName("AnimationEditingTabs");
-    auto* mechanical=new QWidget(tabs);mechanical->setLayout(columns);
+    auto* mechanical=new QWidget(tabs);
+    columns->setSizeConstraint(QLayout::SetMinimumSize);mechanical->setLayout(columns);
     auto* mechanicalScroll=new QScrollArea(tabs);mechanicalScroll->setWidgetResizable(true);
     mechanicalScroll->setFrameShape(QFrame::NoFrame);mechanicalScroll->setWidget(mechanical);
+    mechanicalScroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     tabs->addTab(mechanicalScroll,"Mechanical joints / state");
     itemEditor_=new ItemProgressEditor(tabs);
     auto* scroll=new QScrollArea(tabs);scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(itemEditor_);
+    scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     tabs->addTab(scroll,"Items / processing keys");
     for(QWidget* widget:{static_cast<QWidget*>(selectedPartStatus_),static_cast<QWidget*>(bindPartButton_),
                          static_cast<QWidget*>(unbindPartButton_),itemEditor_->transportWidget()}){
@@ -247,6 +250,7 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     for(auto* combo:findChildren<QComboBox*>()){
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         combo->setMinimumContentsLength(12);
+        combo->setMinimumHeight(30);
     }
     play_->setMinimumWidth(play_->fontMetrics().horizontalAdvance("Pause")+24);
     timer_=new QTimer(this);timer_->setInterval(33);

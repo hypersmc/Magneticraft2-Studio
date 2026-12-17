@@ -84,3 +84,9 @@ list of missing IDs. Never show an invented spruce/copper material as if it
 were the real texture. Embed only required textures in the editable project.
 This operation must be offline, leave custom PNGs untouched, and not bundle
 Minecraft assets in the public source repository.
+
+## Home navigation and workspace layout (v0.7)
+
+Home suspends the editing surface, rather than closing its document. The Current Project card and File → Resume project (Ctrl+Shift+R) restore the same live document, including unsaved edits, history, selection and workspace; playback is paused while Home is visible. Save/Save As remain available on Home when a document is active. New, Open, examples and application exit still check for unsaved changes before replacing/closing it; cancellation leaves the live document intact. This is session navigation, not crash recovery or multi-document editing.
+
+The modeling context toolbar lives inside the canvas on its own row, independent of the global workspace tabs, so saved Qt toolbar layouts cannot push the global navigation around. Inactive modeling controls are disabled; the camera selector remains available. Mechanical controls retain their minimum sizes inside scrollable animation panels. An empty selection clears stale property/UV values and the UV atlas displays an empty-state hint.

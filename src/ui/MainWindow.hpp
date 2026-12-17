@@ -3,6 +3,7 @@
 #include <QJsonObject>
 #include <QImage>
 #include <QMainWindow>
+#include <QByteArray>
 #include <QString>
 #include <vector>
 #include <map>
@@ -39,6 +40,7 @@ public:
     bool openOreWasherReference(); // Load bundled actual ore washer geometry for editor evaluation.
     void openExample(const QString& exampleId);
     void openHome();
+    void resumeProject();
     bool isAtHome() const { return atHome_; }
     ProjectKind projectKind() const { return project_.kind; }
 protected:
@@ -70,7 +72,8 @@ private:
     void createJavaBlock();
     void createMultiblock();
     void setupStartPage();
-    void activateEditor();
+    void activateEditor(bool resuming=false);
+    void updateNavigation();
     void rememberRecentProject(const QString& path);
     void loadRecentProjects();
     void save();
@@ -103,6 +106,11 @@ private:
     QStackedWidget* centralStack_=nullptr;
     QWidget* editorSurface_=nullptr;
     StartPage* startPage_=nullptr;
+    QByteArray editorLayoutState_;
+    QAction* resumeAction_=nullptr;
+    QAction* saveAction_=nullptr;
+    QAction* saveAsAction_=nullptr;
+    std::vector<QAction*> editorOnlyActions_;
     bool atHome_=false;
     bool hasDocument_=false;
     QStringList recentProjects_;

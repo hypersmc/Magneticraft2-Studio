@@ -50,6 +50,12 @@ QPointF UvEditor::toUv(const QPointF& point) const {
 void UvEditor::paintEvent(QPaintEvent*){
     QPainter painter(this);
     painter.fillRect(rect(),QColor("#17232c"));
+    if(!isEnabled()){
+        painter.setPen(QColor("#9aafbd"));
+        painter.drawText(rect().adjusted(16,16,-16,-16),Qt::AlignCenter|Qt::TextWordWrap,
+            "Select a model cuboid and face to edit its UV mapping.");
+        return;
+    }
     painter.setRenderHint(QPainter::SmoothPixmapTransform,false);
     const QRectF canvasRect=canvas();
     painter.fillRect(canvasRect,QColor("#20313b"));
