@@ -16,6 +16,8 @@ struct TextureDraw {
     std::string texture; // Project texture ID (or Minecraft resource reference)
     std::string material; // Fallback pixel texture when no embedded PNG is available
     bool useTexture=false;
+    bool unlit=false; // Explicit native mesh shade flag; normals remain intact.
+    bool clampUv=false; // Native normalized sprite UVs must not wrap at 1.0.
 };
 struct Geometry {
     std::vector<Vertex> triangles;

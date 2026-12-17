@@ -1,4 +1,5 @@
 #include "ItemProgressEditor.hpp"
+#include "StableLabel.hpp"
 #include "io/VisualContract.hpp"
 #include <QCheckBox>
 #include <QComboBox>
@@ -45,7 +46,7 @@ QJsonObject key(double t,double y=0,double zrot=0){
 ItemProgressEditor::ItemProgressEditor(QWidget* parent):QWidget(parent){
     setObjectName("ItemProgressEditor");
     auto* layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);layout->setSpacing(5);
-    capabilities_=new QLabel(this);capabilities_->setWordWrap(true);layout->addWidget(capabilities_);
+    capabilities_=new StableLabel("",this);layout->addWidget(capabilities_);
     auto* columns=new QHBoxLayout;
     auto* itemBox=new QGroupBox("REAL ITEM BINDING",this);
     auto* form=new QFormLayout(itemBox);form->setContentsMargins(8,15,8,8);form->setSpacing(5);
@@ -100,8 +101,8 @@ ItemProgressEditor::ItemProgressEditor(QWidget* parent):QWidget(parent){
     rate_=number(this,0,1,.05,3);rate_->setValue(.1);rate_->setSuffix(" /s");
     rate_->setToolTip("Explicit preview playback only. Never exported; the server supplies recipe progress.");timeline->addWidget(rate_);
     layout->addLayout(preview);layout->addWidget(transport_);
-    status_=new QLabel("Java supplies the real synchronized ItemStack. This is a representative preview, not inventory.",this);
-    status_->setObjectName("AnimationItemProgressStatus");status_->setWordWrap(true);layout->addWidget(status_);
+    status_=new StableLabel("Java supplies the real synchronized ItemStack. This is a representative preview, not inventory.",this);
+    status_->setObjectName("AnimationItemProgressStatus");layout->addWidget(status_);
     setMinimumSize(780,385);
     connect(applyItem_,&QPushButton::clicked,this,&ItemProgressEditor::applyItem);
     connect(applyTrack_,&QPushButton::clicked,this,&ItemProgressEditor::applyTrack);

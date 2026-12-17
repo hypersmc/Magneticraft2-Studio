@@ -35,6 +35,7 @@ if(NOT STUDIO_HEADLESS_ONLY)
         resources/visual-runtime.qrc
         src/io/RigTransforms.hpp src/io/RigTransforms.cpp
         src/io/RigAssetLoader.hpp src/io/RigAssetLoader.cpp
+            src/io/NativeMesh.hpp src/io/NativeMesh.cpp
             src/io/ItemPreviewMesh.hpp src/io/ItemPreviewMesh.cpp
         src/io/RigBeltMesh.hpp src/io/RigBeltMesh.cpp
         src/io/BlockModelImport.hpp src/io/BlockModelImport.cpp
@@ -97,6 +98,9 @@ if(STUDIO_BUILD_TESTS)
         target_compile_definitions(studio-visual-contract-tests PRIVATE STUDIO_TEST_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
         add_test(NAME studio-visual-contract-tests COMMAND studio-visual-contract-tests)
 
+        add_executable(studio-native-mesh-tests tests/test_native_mesh.cpp src/io/NativeMesh.cpp)
+        target_link_libraries(studio-native-mesh-tests PRIVATE studio_core Qt6::Core Qt6::Gui)
+        add_test(NAME studio-native-mesh-tests COMMAND studio-native-mesh-tests)
         add_executable(studio-rig-preview-tests tests/test_rig_preview.cpp
             src/io/RigAssetCache.hpp src/io/RigAssetCache.cpp
             src/io/VisualContract.hpp src/io/VisualContract.cpp
@@ -104,6 +108,7 @@ if(STUDIO_BUILD_TESTS)
             resources/visual-runtime.qrc
             src/io/RigTransforms.hpp src/io/RigTransforms.cpp
             src/io/RigAssetLoader.hpp src/io/RigAssetLoader.cpp
+            src/io/NativeMesh.hpp src/io/NativeMesh.cpp
             src/io/ItemPreviewMesh.hpp src/io/ItemPreviewMesh.cpp
             src/io/RigBeltMesh.hpp src/io/RigBeltMesh.cpp
             src/io/BlockModelImport.hpp src/io/BlockModelImport.cpp
@@ -118,6 +123,7 @@ if(STUDIO_BUILD_TESTS)
             resources/visual-runtime.qrc
             src/io/RigTransforms.hpp src/io/RigTransforms.cpp
             src/io/RigAssetLoader.hpp src/io/RigAssetLoader.cpp
+            src/io/NativeMesh.hpp src/io/NativeMesh.cpp
             src/io/ItemPreviewMesh.hpp src/io/ItemPreviewMesh.cpp
             src/io/RigBeltMesh.hpp src/io/RigBeltMesh.cpp
             src/io/BlockModelImport.hpp src/io/BlockModelImport.cpp
@@ -145,6 +151,7 @@ if(STUDIO_BUILD_TESTS)
             src/io/VisualContract.hpp src/io/VisualContract.cpp
             src/io/RigTransforms.hpp src/io/RigTransforms.cpp
             src/io/RigAssetLoader.hpp src/io/RigAssetLoader.cpp
+            src/io/NativeMesh.hpp src/io/NativeMesh.cpp
             src/io/ItemPreviewMesh.hpp src/io/ItemPreviewMesh.cpp
             src/io/RigBeltMesh.hpp src/io/RigBeltMesh.cpp
             src/io/BlockModelImport.hpp src/io/BlockModelImport.cpp
@@ -163,6 +170,7 @@ if(STUDIO_BUILD_TESTS)
             src/io/VisualContract.hpp src/io/VisualContract.cpp
             src/io/RigTransforms.hpp src/io/RigTransforms.cpp
             src/io/RigAssetLoader.hpp src/io/RigAssetLoader.cpp
+            src/io/NativeMesh.hpp src/io/NativeMesh.cpp
             src/io/ItemPreviewMesh.hpp src/io/ItemPreviewMesh.cpp
             src/io/RigBeltMesh.hpp src/io/RigBeltMesh.cpp
             src/ui/StartPage.hpp src/ui/StartPage.cpp
@@ -187,6 +195,7 @@ if(STUDIO_BUILD_TESTS)
             src/io/VisualContract.hpp src/io/VisualContract.cpp
             src/io/RigTransforms.hpp src/io/RigTransforms.cpp
             src/io/RigAssetLoader.hpp src/io/RigAssetLoader.cpp
+            src/io/NativeMesh.hpp src/io/NativeMesh.cpp
             src/io/ItemPreviewMesh.hpp src/io/ItemPreviewMesh.cpp
             src/io/RigBeltMesh.hpp src/io/RigBeltMesh.cpp
             src/ui/StartPage.hpp src/ui/StartPage.cpp

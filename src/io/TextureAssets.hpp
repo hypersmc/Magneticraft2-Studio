@@ -50,4 +50,8 @@ TextureAssetReport importTextureAssets(Project& project,
                                        const QString& sourcePath,
                                        bool overwrite = false);
 
+// Additional references from imported indexed mesh materials.
+TextureAssetReport importTextureAssetsForIds(Project& project,const QString& sourcePath,
+                                             const QStringList& ids,bool overwrite=false);
+
 } // namespace studio

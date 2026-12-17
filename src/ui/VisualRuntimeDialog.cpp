@@ -1,4 +1,5 @@
 #include "VisualRuntimeDialog.hpp"
+#include "StableLabel.hpp"
 #include "io/VisualContract.hpp"
 #include "io/VisualTemplates.hpp"
 #include "io/RigTransforms.hpp"
@@ -64,13 +65,14 @@ VisualRuntimeDialog::VisualRuntimeDialog(const QJsonObject& existing,QWidget* pa
     auto* top=new QHBoxLayout;
     top->addWidget(new QLabel("Java machine",this));
     machine_=new QComboBox(this);machine_->setObjectName("VisualMachine");
+    machine_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);machine_->setMinimumContentsLength(21);
     machine_->addItems(VisualTemplates::machines());
     if(!VisualTemplates::machines().contains(savedMachine))machine_->addItem(savedMachine);
     machine_->setCurrentText(savedMachine);
     activeMachine_=machine_->currentText();
     top->addWidget(machine_);
-    sourceList_=new QLabel(this);
-    sourceList_->setObjectName("VisualSources");sourceList_->setWordWrap(true);
+    sourceList_=new StableLabel("",this);
+    sourceList_->setObjectName("VisualSources");
     top->addWidget(sourceList_,1);
     layout->addLayout(top);
     auto* editors=new QSplitter(Qt::Horizontal,this);
@@ -139,11 +141,11 @@ VisualRuntimeDialog::VisualRuntimeDialog(const QJsonObject& existing,QWidget* pa
     auto* texturesButton=new QPushButton("Add missing PNGs from Minecraft JAR...",previewPanel);
     texturesButton->setObjectName("VisualAddTextures");
     assetRow->addWidget(texturesButton);
-    rigAssetStatus_=new QLabel("3D geometry is not loaded. Choose a local Minecraft assets folder; no placeholder meshes are generated.",previewPanel);
+    rigAssetStatus_=new StableLabel("3D geometry is not loaded. Choose a local Minecraft assets folder; no placeholder meshes are generated.",previewPanel);
     rigAssetStatus_->setObjectName("VisualAssetStatus");
-    rigAssetStatus_->setWordWrap(true);
-    assetRow->addWidget(rigAssetStatus_,1);
+    assetRow->addStretch(1);
     pl->addLayout(assetRow);
+    pl->addWidget(rigAssetStatus_);
 
     auto* rigScope=new QLabel("ANIMATED COMPONENTS ONLY  /  Java-drawn static machine body, water, items and other effects are not imported.",previewPanel);
     rigScope->setObjectName("ContextInfo");
@@ -181,7 +183,7 @@ VisualRuntimeDialog::VisualRuntimeDialog(const QJsonObject& existing,QWidget* pa
         else{playbackClock_.restart();playbackTimer_->start();playPause_->setText("Pause");}
     });
     connect(playbackTimer_,&QTimer::timeout,this,&VisualRuntimeDialog::advancePlayback);
-    status_=new QLabel(this);status_->setWordWrap(true);layout->addWidget(status_);
+    status_=new StableLabel("",this);layout->addWidget(status_);
     auto* buttons=new QHBoxLayout;
     auto* resetButton=new QPushButton("Load bundled machine example",this);
     resetButton->setObjectName("VisualLoadExample");

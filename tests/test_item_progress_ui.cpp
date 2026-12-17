@@ -53,7 +53,16 @@ int main(int argc,char** argv){
         find<QToolButton>(window,"WorkspaceAnimate")->click();QTest::qWait(200);
         auto* panel=find<AnimationWorkspace>(window,"AnimationWorkspacePanel");
         auto* edit=find<ItemProgressEditor>(window,"ItemProgressEditor");
-        auto* tabs=find<QTabWidget>(window,"AnimationEditingTabs");tabs->setCurrentIndex(1);
+        auto* tabs=find<QTabWidget>(window,"AnimationEditingTabs");
+        QTest::qWait(100);
+        const auto panelBefore=panel->geometry();
+        const auto viewportBefore=window.findChild<Viewport*>()->geometry();
+        tabs->setCurrentIndex(1);QTest::qWait(100);
+        require(panel->geometry()==panelBefore && window.findChild<Viewport*>()->geometry()==viewportBefore,
+            "Animation tab switch moved/resized the preview");
+        tabs->setCurrentIndex(0);QTest::qWait(100);
+        require(panel->geometry()==panelBefore,"Animation tab switch back changed layout");
+        tabs->setCurrentIndex(1);QTest::qWait(100);
         auto* viewport=window.findChild<Viewport*>();require(viewport&&viewport->rendererReady(),"native viewport unavailable");
         require(panel->selectedComponentId()=="workpiece","wrong initial item selection");
         require(!find<QPushButton>(window,"AnimationApplyRotation")->isEnabled(),"Hammer invented mechanical input");

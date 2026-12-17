@@ -231,8 +231,13 @@ QStringList missingTextureIds(const Project& project) {
 }
 
 TextureAssetReport importTextureAssets(Project& project,const QString& sourcePath,bool overwrite){
+    return importTextureAssetsForIds(project,sourcePath,referencedTextureIds(project),overwrite);
+}
+TextureAssetReport importTextureAssetsForIds(Project& project,const QString& sourcePath,const QStringList& ids,bool overwrite){
     TextureAssetReport report;
-    const QStringList required=referencedTextureIds(project);
+    QStringList required;for(const auto& id:ids){const auto normalized=normalizeId(id.toStdString());if(!normalized.isEmpty())required<<normalized;}
+    required.removeDuplicates();required.sort();
+    auto missing=[&](){QStringList out;for(const auto& id:required)if(!project.textures.count(id.toStdString()))out.append(id);return out;};
     QStringList wanted;
     qsizetype allocated=0;
     for(const auto& [id,bytes]:project.textures){
@@ -243,7 +248,7 @@ TextureAssetReport importTextureAssets(Project& project,const QString& sourcePat
         if(!overwrite && project.textures.count(id.toStdString()))report.alreadyPresent.append(id);
         else wanted.append(id);
     }
-    if(wanted.isEmpty()){report.missing=missingTextureIds(project);return report;}
+    if(wanted.isEmpty()){report.missing=missing();return report;}
     AssetSource source;
     if(!source.open(sourcePath,report.error))return report;
     for(const QString& id:wanted){
@@ -267,7 +272,7 @@ TextureAssetReport importTextureAssets(Project& project,const QString& sourcePat
         }
         if(!warning.isEmpty())report.warnings.append(id+": "+warning);
     }
-    report.missing=missingTextureIds(project);
+    report.missing=missing();
     return report;
 }
 } // namespace studio

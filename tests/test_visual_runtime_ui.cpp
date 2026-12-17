@@ -1,6 +1,7 @@
 #include "ui/VisualRuntimeDialog.hpp"
 #include "ui/Viewport.hpp"
 #include "ui/Theme.hpp"
+#include "io/RigAssetLoader.hpp"
 #include <QApplication>
 #include <QDoubleSpinBox>
 #include <QComboBox>
@@ -138,4 +139,32 @@ int main(int argc,char** argv){
     }
     if(argc>1&&!dialog.grab().save(QString::fromLocal8Bit(argv[1])))return 11;
     std::cout<<"Real mod Grinder geometry rendered and rotated in the native OpenGL dialog\n";
+    if(argc>2){
+        const QString root=QString::fromLocal8Bit(argv[2])+"/src/main/resources";
+        const QString id="magneticraft2:multiblock/steam_engine_integrated/crank";
+        QJsonObject nativeScene{{"components",QJsonObject{{"crank",QJsonObject{{"model",id}}}}}};
+        RigAssets native;
+        if(!RigAssetLoader::load(root,nativeScene,native)||native.nativeMeshes.size()!=1||
+           !native.missingModels.isEmpty()||!native.missingTextures.isEmpty()||
+           native.models.at(id.toStdString()).triangles.size()!=3088*3){
+            std::cerr<<"Real Steam Engine native model or material import failed\n";return 16;
+        }
+        Viewport nativeViewport;
+        nativeViewport.resize(1050,760);
+        auto empty=makeProject("Native mesh smoke",{1,1,1});empty.cells.clear();empty.parts.clear();
+        BuildOptions options;options.showGrid=false;options.showConstruction=false;options.showFormed=false;
+        nativeViewport.setScene(empty,options);
+        RigPose nativePose;nativePose.components["crank"].modelId=id.toStdString();
+        nativeViewport.setRigPose(nativePose);nativeViewport.setRigVisible(true);
+        nativeViewport.show();
+        if(!QTest::qWaitForWindowExposed(&nativeViewport,10000)||!nativeViewport.rendererReady())return 17;
+        QTest::qWait(150);
+        const auto blank=nativeViewport.grabFramebuffer();
+        nativeViewport.setRigModels(native.models,native.textureProject.textures);
+        nativeViewport.frameRig();QTest::qWait(250);
+        const auto rendered=nativeViewport.grabFramebuffer();
+        if(rendered.isNull()||blank==rendered)return 18;
+        if(argc>3&&!nativeViewport.grab().save(QString::fromLocal8Bit(argv[3])))return 19;
+        std::cout<<"Real integrated Steam Engine crank, indexed native geometry and all actual PNGs rendered\n";
+    }
 }

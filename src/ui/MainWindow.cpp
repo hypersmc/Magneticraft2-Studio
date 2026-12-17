@@ -3,6 +3,9 @@
 #include "UvEditor.hpp"
 #include "UvFaceOverview.hpp"
 #include "Viewport.hpp"
+#include "StableLabel.hpp"
+#include "io/NativeMesh.hpp"
+#include <QJsonDocument>
 #include "StartPage.hpp"
 #include "io/ProjectIO.hpp"
 #include "io/AnimationExport.hpp"
@@ -138,9 +141,8 @@ void MainWindow::buildUI(){
     auto* sceneRow=new QHBoxLayout(sceneHeader);sceneRow->setContentsMargins(15,8,15,8);sceneRow->setSpacing(9);
     sceneTitle_=new QLabel("MODEL CANVAS",sceneHeader);
     sceneTitle_->setObjectName("ContextTitle");sceneRow->addWidget(sceneTitle_);
-    sceneRow->addStretch(1);
-    sceneInfo_=new QLabel("",sceneHeader);sceneInfo_->setObjectName("ContextInfo");
-    sceneRow->addWidget(sceneInfo_);
+    sceneInfo_=new StableLabel("",sceneHeader);sceneInfo_->setObjectName("ContextInfo");
+    sceneRow->addWidget(sceneInfo_,1);
     auto* frame=new QPushButton("Frame  F",sceneHeader);
     frame->setToolTip("Fit entire machine into the viewport (F)");
     connect(frame,&QPushButton::clicked,this,[this](){
@@ -308,6 +310,7 @@ void MainWindow::buildUI(){
     QWidget* container=new QWidget(this);
     auto* scroller=new QScrollArea(this);
     scroller->setWidgetResizable(true);scroller->setFrameShape(QFrame::NoFrame);
+    scroller->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     scroller->setWidget(container);
     inspector->setWidget(scroller);addDockWidget(Qt::RightDockWidgetArea,inspector);
     inspector->setMinimumWidth(300);
@@ -424,10 +427,9 @@ void MainWindow::createTextureDock(){
     sourceDir->setObjectName("ImportMinecraftAssetsFolderButton");
     sourceDir->setToolTip("Read assets/<namespace>/textures/ from an unpacked resource pack or mod");
     layout->addWidget(sourceDir);
-    missingAssetsLabel_=new QLabel(panel);
+    missingAssetsLabel_=new StableLabel("",panel);
     missingAssetsLabel_->setObjectName("TextureAssetStatus");
-    missingAssetsLabel_->setWordWrap(true);
-    missingAssetsLabel_->setStyleSheet("QLabel { color:#e3af79; padding:6px 4px; }");
+    missingAssetsLabel_->setStyleSheet("QLabel { color:#e3af79; }");
     layout->addWidget(missingAssetsLabel_);
     connect(sourceJar,&QPushButton::clicked,this,&MainWindow::importMinecraftAssetJar);
     connect(sourceDir,&QPushButton::clicked,this,&MainWindow::importMinecraftAssetFolder);
@@ -447,13 +449,14 @@ void MainWindow::createTextureDock(){
     form->addRow("Cuboid face",uvFace_);
     uvTexture_=new QComboBox(panel);
     uvTexture_->setObjectName("UvTextureSelect");
+    uvTexture_->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    uvTexture_->setMinimumContentsLength(12);
     form->addRow("Face texture",uvTexture_);
     layout->addLayout(form);
     applyTexture_=new QPushButton("Apply selected PNG to whole cube",panel);
     layout->addWidget(applyTexture_);
     connect(applyTexture_,&QPushButton::clicked,this,&MainWindow::applyTextureToCube);
-    textureInfo_=new QLabel(panel);
-    textureInfo_->setWordWrap(true);
+    textureInfo_=new StableLabel("",panel);
     textureInfo_->setStyleSheet("color:#aec2cf;");
     layout->addWidget(textureInfo_);
     // The live atlas lives in the central UV workspace beside the 3D model.
@@ -524,12 +527,12 @@ void MainWindow::refreshTexturePanel(){
             missingAssetsLabel_->setText(needed.isEmpty()
                 ? "No external Minecraft textures are referenced."
                 : QString("All %1 referenced Minecraft PNGs are loaded.").arg(needed.size()));
-            missingAssetsLabel_->setStyleSheet("QLabel { color:#8ac8ad; padding:6px 4px; }");
+            missingAssetsLabel_->setStyleSheet("QLabel { color:#8ac8ad; }");
         }else {
             missingAssetsLabel_->setText(QString("%1 missing texture%2. The viewport displays a magenta checker for missing assets, not a substitute.\n%3\nLoad the Minecraft 1.20.1 client JAR or a texture pack to resolve them.")
                 .arg(missing.size()).arg(missing.size()==1?"":"s")
                 .arg(missing.mid(0,4).join("\n")+(missing.size()>4?"\n...":"")));
-            missingAssetsLabel_->setStyleSheet("QLabel { color:#e3af79; padding:6px 4px; }");
+            missingAssetsLabel_->setStyleSheet("QLabel { color:#e3af79; }");
         }
     }
     if(missingAssetsLabel_ && project_.notes.find("Static body only")!=std::string::npos){
@@ -725,6 +728,7 @@ void MainWindow::createMenus(){
     examples->addAction("Workshop demonstration",this,[this](){openExample("workshop");});
     examples->addAction("Copper casing (Java block)",this,[this](){openExample("casing");});
     file->addAction("Import Minecraft model JSON...",QKeySequence("Ctrl+I"),this,&MainWindow::importBlockModels);
+    file->addAction("Inspect Magneticraft2 native mesh...",this,&MainWindow::inspectNativeMesh);
     file->addAction("Import texture PNG...",this,&MainWindow::importPngTexture);
     file->addAction("Load Minecraft asset JAR / resource-pack ZIP...",this,&MainWindow::importMinecraftAssetJar);
     file->addAction("Load unpacked texture assets folder...",this,&MainWindow::importMinecraftAssetFolder);
@@ -800,10 +804,11 @@ void MainWindow::createMenus(){
     auto* brand=new QLabel("◈  MAGNETICRAFT²",this);
     brand->setObjectName("Brand");header->addWidget(brand);
     auto* identity=new QWidget(this);
+    identity->setFixedWidth(250);
     auto* identityLayout=new QVBoxLayout(identity);
     identityLayout->setContentsMargins(6,0,10,0);identityLayout->setSpacing(0);
-    projectHeading_=new QLabel(this);projectHeading_->setObjectName("ProjectHeading");
-    projectContext_=new QLabel(this);projectContext_->setObjectName("ProjectContext");
+    projectHeading_=new StableLabel("",this);projectHeading_->setObjectName("ProjectHeading");
+    projectContext_=new StableLabel("",this);projectContext_->setObjectName("ProjectContext");
     identityLayout->addWidget(projectHeading_);identityLayout->addWidget(projectContext_);
     header->addWidget(identity);
     auto* spacer=new QWidget(this);spacer->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);
@@ -1291,6 +1296,67 @@ void MainWindow::resetWorkspaceLayout(){
     }
     resizeDocks({findChild<QDockWidget*>("PartsDock"),props},{255,320},Qt::Horizontal);
     QSettings pref;pref.remove("window/v05/state");
+}
+void MainWindow::inspectNativeMesh(){
+    const auto name=QFileDialog::getOpenFileName(this,"Inspect Magneticraft2 native mesh",{},"JSON model (*.json)");
+    if(name.isEmpty())return;
+    QFile file(name);
+    if(!file.open(QIODevice::ReadOnly)||file.size()>16*1024*1024){
+        QMessageBox::warning(this,"Native mesh","Cannot read model, or file exceeds 16 MiB.");return;
+    }
+    QJsonParseError parse;
+    const auto doc=QJsonDocument::fromJson(file.readAll(),&parse);
+    NativeMesh mesh;QString error;
+    if(!doc.isObject()||!importNativeMesh(doc.object(),mesh,error)){
+        QMessageBox::warning(this,"Native mesh rejected",doc.isObject()?error:(parse.error==QJsonParseError::NoError?QString("Expected a JSON object"):parse.errorString()));return;
+    }
+    QDialog dialog(this);dialog.setWindowTitle("Native mesh inspector — "+QFileInfo(name).fileName());
+    dialog.resize(1050,760);
+    auto* layout=new QVBoxLayout(&dialog);
+    auto* info=new QLabel(QString("%1 indexed vertices · %2 triangles · %3 space · %4 lighting")
+        .arg(mesh.vertices.size()).arg(mesh.triangles.size()).arg(mesh.space).arg(mesh.lighting),&dialog);
+    layout->addWidget(info);
+    auto* description=new QLabel("Read-only identity preview. Original UV coordinates and corner origin retained; no scene or project changes.",&dialog);
+    description->setWordWrap(true);layout->addWidget(description);
+    auto* viewport=new Viewport(&dialog);layout->addWidget(viewport,1);
+    Project textures=makeProject("Native mesh inspection",{1,1,1});textures.parts.clear();textures.cells.clear();
+    BuildOptions options;options.showGrid=false;options.showConstruction=false;options.showFormed=false;
+    viewport->setScene(textures,options);
+    const std::map<std::string,Geometry> models{{"native_mesh",mesh.previewGeometry()}};
+    RigPose pose;pose.components["native_mesh"].modelId="native_mesh";
+    viewport->setRigPose(pose);viewport->setRigVisible(true);
+    auto* status=new StableLabel("",&dialog);layout->addWidget(status);
+    auto* buttons=new QHBoxLayout;layout->addLayout(buttons);
+    auto* folder=new QPushButton("Assets folder...",&dialog);buttons->addWidget(folder);
+    auto* jar=new QPushButton("Additional texture JAR / ZIP...",&dialog);buttons->addWidget(jar);
+    auto* frame=new QPushButton("Frame mesh",&dialog);buttons->addWidget(frame);
+    buttons->addStretch(1);
+    auto* close=new QPushButton("Close",&dialog);buttons->addWidget(close);
+    auto refresh=[&](const QString& path){
+        if(!path.isEmpty()){
+            const auto report=importTextureAssetsForIds(textures,path,mesh.textureIds());
+            if(!report.error.isEmpty())QMessageBox::warning(&dialog,"Texture source",report.error);
+        }
+        QStringList missing;
+        for(const auto& id:mesh.textureIds())if(!textures.textures.count(id.toStdString()))missing<<id;
+        status->setText(missing.isEmpty()?"All mesh textures loaded":"Missing textures (checker preview): "+missing.join(", "));
+        viewport->setRigModels(models,textures.textures);
+    };
+    QObject::connect(folder,&QPushButton::clicked,&dialog,[&](){
+        const auto path=QFileDialog::getExistingDirectory(&dialog,"Select assets root");if(!path.isEmpty())refresh(path);
+    });
+    QObject::connect(jar,&QPushButton::clicked,&dialog,[&](){
+        const auto path=QFileDialog::getOpenFileName(&dialog,"Select local resource archive",{},"Minecraft assets (*.jar *.zip)");
+        if(!path.isEmpty())refresh(path);
+    });
+    QObject::connect(frame,&QPushButton::clicked,viewport,&Viewport::frameRig);
+    QObject::connect(close,&QPushButton::clicked,&dialog,&QDialog::accept);
+    // A selected file inside a normal assets tree identifies its resource root.
+    QDir directory=QFileInfo(name).absoluteDir();
+    while(directory.dirName()!="assets"&&!directory.isRoot()){if(!directory.cdUp())break;}
+    refresh(directory.dirName()=="assets"?directory.absolutePath():QString());
+    QTimer::singleShot(0,viewport,&Viewport::frameRig);
+    dialog.exec();
 }
 void MainWindow::importBlockModels(){
     const auto files=QFileDialog::getOpenFileNames(this,"Import Minecraft Java block models",{},

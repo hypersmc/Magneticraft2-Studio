@@ -9,6 +9,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - name: Read-only Steam mesh reference
+        uses: actions/checkout@v4
+        with:
+          repository: hypersmc/magneticraft2-1.20.x
+          ref: d863ce3c9e1ad82594297daf87c04c227590920b
+          path: .contract-mod
+          persist-credentials: false
       - name: Install Qt 6 and C++ dependencies
         run: |
           sudo apt-get update
@@ -34,7 +41,7 @@ jobs:
       - name: Six-face UV overview mouse test
         run: LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./build/studio-uv-overview-tests build/studio-uv-six-faces.png
       - name: Native animation rig OpenGL interaction test
-        run: LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./build/studio-runtime-ui-tests build/studio-animation-rig.png
+        run: LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a ./build/studio-runtime-ui-tests build/studio-animation-rig.png .contract-mod build/studio-native-mesh.png
       - name: Native real-item and processing-keyframe interaction test
         run: timeout 45s env LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s '-screen 0 1920x1200x24' ./build/studio-item-progress-ui-tests build/studio-item-progress.png
       - name: Preserve GUI preview
@@ -52,4 +59,5 @@ jobs:
             build/studio-uv-workspace.png
             build/studio-animate-workspace.png
             build/studio-animation-rig.png
+            build/studio-native-mesh.png
             build/studio-item-progress.png

@@ -65,6 +65,10 @@ public:
             reason="Custom Forge item loaders need Minecraft runtime preview: "+id;
             visiting_.remove(id);return false;
         }
+        // Preserve native documents exactly; importer rejects unsupported parents/root transforms.
+        if(child.contains("loader")){
+            visiting_.remove(id);cache_[id]=child;resolved=child;return true;
+        }
         QJsonObject base;
         if(child.value("parent").isString()){
             QString parent=child.value("parent").toString();
@@ -78,6 +82,9 @@ public:
         // no elements; a child texture slot overrides a parent texture slot.
         // Preserve inherited aliases so BlockModelImport can resolve all
         // per-face #texture chains using the final material map.
+        if(base.contains("loader")){
+            reason="Inherited custom loader requires explicit native document: "+id;visiting_.remove(id);return false;
+        }
         QJsonObject textures=base.value("textures").toObject();
         const auto overrides=child.value("textures").toObject();
         for(auto it=overrides.begin();it!=overrides.end();++it)textures[it.key()]=it.value();
@@ -158,6 +165,15 @@ bool RigAssetLoader::load(const QString& selected,const QJsonObject& scene,RigAs
             assets.missingModels.append(id);
             assets.warnings.append(error);continue;
         }
+        if(source.contains("loader")){
+            NativeMesh mesh;
+            if(!importNativeMesh(source,mesh,error)){
+                assets.missingModels.append(id);assets.warnings.append(id+": "+error);continue;
+            }
+            assets.models[id.toStdString()]=mesh.previewGeometry();
+            assets.nativeMeshes.emplace(id.toStdString(),std::move(mesh));
+            assets.loadedModels.append(id);continue;
+        }
         Project isolated=makeProject("Model "+id.toStdString(),{5,5,5});
         isolated.cells.clear();isolated.parts.clear();
         const auto imported=importBlockModel(QJsonDocument(source).toJson(QJsonDocument::Compact),
@@ -178,10 +194,9 @@ bool RigAssetLoader::load(const QString& selected,const QJsonObject& scene,RigAs
         for(const auto& warning:imported.warnings)
             assets.warnings.append(id+": "+warning);
     }
-    auto textures=importTextureAssets(assets.textureProject,selected);
+    auto textures=addTextures(assets,selected);
     if(!textures.error.isEmpty())assets.warnings<<textures.error;
     assets.missingTextures=textures.missing;
-    assets.warnings.append(textures.warnings);
     // Belt PNG is a *full direct file ID*, unlike Minecraft atlas aliases.
     // Only the Stamp Mill Java renderer opts in to generic belt loops today.
     const auto belts=scene.value("belt_loops").toObject();
@@ -345,7 +360,9 @@ bool RigAssetLoader::addItemPreviews(RigAssets& assets,const QString& modPath,
     return complete;
 }
 TextureAssetReport RigAssetLoader::addTextures(RigAssets& assets,const QString& source){
-    auto report=importTextureAssets(assets.textureProject,source);
+    auto ids=referencedTextureIds(assets.textureProject);
+    for(const auto& [id,mesh]:assets.nativeMeshes){Q_UNUSED(id);ids.append(mesh.textureIds());}
+    auto report=importTextureAssetsForIds(assets.textureProject,source,ids);
     assets.missingTextures=report.missing;
     assets.warnings.append(report.warnings);
     return report;

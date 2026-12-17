@@ -1,5 +1,6 @@
 #include "AnimationWorkspace.hpp"
 #include "Viewport.hpp"
+#include "StableLabel.hpp"
 #include "ItemProgressEditor.hpp"
 #include "io/RigAssetCache.hpp"
 #include "io/RigTransforms.hpp"
@@ -51,7 +52,7 @@ QString selectedTrack(const QComboBox* box){return box->currentData().toString()
 AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     :QWidget(parent),viewport_(viewport){
     setObjectName("AnimationWorkspacePanel");
-    setMinimumHeight(355);
+    setMinimumHeight(420);
     auto* main=new QVBoxLayout(this);
     main->setContentsMargins(12,10,12,9);
     main->setSpacing(8);
@@ -77,7 +78,7 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     heading->addStretch();
     main->addLayout(heading);
     auto* binding=new QHBoxLayout;
-    selectedPartStatus_=new QLabel("Select a model cuboid in the Outliner to assign it to a joint.",this);
+    selectedPartStatus_=new StableLabel("Select a model cuboid in the Outliner to assign it to a joint.",this);
     selectedPartStatus_->setObjectName("AnimationSelectedModelPart");
     binding->addWidget(selectedPartStatus_,1);
     bindPartButton_=new QPushButton("Bind selected cuboid to joint",this);
@@ -192,18 +193,22 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     columns->addWidget(pivotBox,1);
     auto* tabs=new QTabWidget(this);tabs->setObjectName("AnimationEditingTabs");
     auto* mechanical=new QWidget(tabs);mechanical->setLayout(columns);
-    tabs->addTab(mechanical,"Mechanical joints / state");
+    auto* mechanicalScroll=new QScrollArea(tabs);mechanicalScroll->setWidgetResizable(true);
+    mechanicalScroll->setFrameShape(QFrame::NoFrame);mechanicalScroll->setWidget(mechanical);
+    tabs->addTab(mechanicalScroll,"Mechanical joints / state");
     itemEditor_=new ItemProgressEditor(tabs);
     auto* scroll=new QScrollArea(tabs);scroll->setWidgetResizable(true);
     scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(itemEditor_);
     tabs->addTab(scroll,"Items / processing keys");
+    for(QWidget* widget:{static_cast<QWidget*>(selectedPartStatus_),static_cast<QWidget*>(bindPartButton_),
+                         static_cast<QWidget*>(unbindPartButton_),itemEditor_->transportWidget()}){
+        auto policy=widget->sizePolicy();policy.setRetainSizeWhenHidden(true);widget->setSizePolicy(policy);
+    }
     connect(tabs,&QTabWidget::currentChanged,this,[this](int index){
-        // Item bindings are not authored-cuboid bindings. Hide that irrelevant
-        // row to give the keyframe table and progress scrubber their space.
+        // Hide controls from the other tab without changing reserved layout space.
         selectedPartStatus_->setVisible(index==0);
         bindPartButton_->setVisible(index==0);unbindPartButton_->setVisible(index==0);
         itemEditor_->transportWidget()->setVisible(index==1);
-        setMinimumHeight(index==1?620:355);
     });
     main->addWidget(tabs,1);
     // Keep the normalized playhead accessible even on a short display.
@@ -228,16 +233,22 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     auto* reload=new QPushButton("Reload assets",this);
     reload->setObjectName("AnimationReloadAssets");
     assetsRow->addWidget(reload);
-    assetStatus_=new QLabel("Choose an installed Magneticraft2 JAR once to resolve machine geometry.",this);
+    assetStatus_=new StableLabel("Choose an installed Magneticraft2 JAR once to resolve machine geometry.",this);
     assetStatus_->setObjectName("AnimationAssetStatus");
-    assetStatus_->setWordWrap(true);
-    assetsRow->addWidget(assetStatus_,1);
+
+    assetsRow->addStretch(1);
     main->addLayout(assetsRow);
-    status_=new QLabel("Select a machine and component to configure a rotation.",this);
+    main->addWidget(assetStatus_);
+    status_=new StableLabel("Select a machine and component to configure a rotation.",this);
     status_->setObjectName("AnimationValidationStatus");
-    status_->setWordWrap(true);
+
     main->addWidget(status_);
 
+    for(auto* combo:findChildren<QComboBox*>()){
+        combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        combo->setMinimumContentsLength(12);
+    }
+    play_->setMinimumWidth(play_->fontMetrics().horizontalAdvance("Pause")+24);
     timer_=new QTimer(this);timer_->setInterval(33);
     connect(timer_,&QTimer::timeout,this,&AnimationWorkspace::tick);
     connect(play_,&QPushButton::clicked,this,[this](){

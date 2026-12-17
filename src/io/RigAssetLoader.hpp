@@ -1,6 +1,7 @@
 #pragma once
 #include "core/Geometry.hpp"
 #include "io/TextureAssets.hpp"
+#include "io/NativeMesh.hpp"
 #include <QJsonObject>
 #include <QMap>
 #include <QString>
@@ -14,6 +15,7 @@ namespace studio {
 // Never silently draw a fake machine part in place of an unavailable model.
 struct RigAssets {
     std::map<std::string,Geometry> models;
+    std::map<std::string,NativeMesh> nativeMeshes; // Preserve indexed source, no cuboid conversion.
     std::map<std::string,double> beltRepeats; // physical blocks per PNG U repeat
     Project textureProject;
     QStringList loadedModels;

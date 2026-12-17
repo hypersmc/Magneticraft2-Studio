@@ -93,6 +93,7 @@ private:
     void switchWorkspace();
     void commitChanged();
     void importBlockModels();
+    void inspectNativeMesh();
     void filterOutliner();
     void syncWorkspaceChrome();
     void resetWorkspaceLayout();

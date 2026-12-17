@@ -30,9 +30,11 @@ jobs:
       - name: Build the real Studio export/evaluator regression target
         run: |
           cmake -S . -B build-contract -G Ninja -DCMAKE_BUILD_TYPE=Debug
-          cmake --build build-contract --target studio-item-progress-tests studio-core-tests --parallel 2
+          cmake --build build-contract --target studio-item-progress-tests studio-core-tests studio-native-mesh-tests --parallel 2
       - name: Verify the compiled Studio runtime profile against the pinned mod
         run: python3 tools/animation/check-runtime-profile.py --mod-root .contract-mod --studio-core-tests build-contract/studio-core-tests
+      - name: Parse all shipped Steam native mesh models
+        run: ./build-contract/studio-native-mesh-tests .contract-mod
       - name: Generate Studio packs and compare actual unmodified Java sources
         run: |
           ./build-contract/studio-item-progress-tests contract-evidence/exports
