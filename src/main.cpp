@@ -7,6 +7,7 @@
 #include <QFont>
 #include <QPalette>
 #include <QPixmap>
+#include <QIcon>
 #include <QSettings>
 #include <QStyleFactory>
 #include <QTimer>
@@ -25,24 +26,25 @@ int main(int argc,char** argv) {
     QApplication app(argc,argv);
     QCoreApplication::setOrganizationName("Magneticraft2");
     QCoreApplication::setApplicationName("Magneticraft2-Studio");
-    QCoreApplication::setApplicationVersion("0.5.0-alpha");
+    QCoreApplication::setApplicationVersion("0.7.0-alpha");
     app.setStyle(QStyleFactory::create("Fusion"));
     QFont font=app.font();font.setPointSize(10);app.setFont(font);
     QPalette pal=app.palette();
-    pal.setColor(QPalette::Window,QColor("#222529"));
-    pal.setColor(QPalette::WindowText,QColor("#d7dbe0"));
-    pal.setColor(QPalette::Base,QColor("#1d2023"));
-    pal.setColor(QPalette::AlternateBase,QColor("#292d31"));
-    pal.setColor(QPalette::Text,QColor("#e6e8eb"));
-    pal.setColor(QPalette::Button,QColor("#30353a"));
-    pal.setColor(QPalette::ButtonText,QColor("#e6e8eb"));
+    pal.setColor(QPalette::Window,QColor("#202b35"));
+    pal.setColor(QPalette::WindowText,QColor("#dce4ec"));
+    pal.setColor(QPalette::Base,QColor("#19232c"));
+    pal.setColor(QPalette::AlternateBase,QColor("#1b252e"));
+    pal.setColor(QPalette::Text,QColor("#e4ebf1"));
+    pal.setColor(QPalette::Button,QColor("#303e4b"));
+    pal.setColor(QPalette::ButtonText,QColor("#e4ebf1"));
     pal.setColor(QPalette::Highlight,QColor("#8c6347"));
     pal.setColor(QPalette::HighlightedText,Qt::white);
-    pal.setColor(QPalette::ToolTipBase,QColor("#30353a"));
+    pal.setColor(QPalette::ToolTipBase,QColor("#303e4b"));
     pal.setColor(QPalette::ToolTipText,Qt::white);
     pal.setColor(QPalette::Disabled,QPalette::Text,QColor("#747b82"));
     app.setPalette(pal);
     app.setStyleSheet(studio::editorStyle);
+    app.setWindowIcon(QIcon(":/studio/ui/gear.png"));
     studio::MainWindow window;
     bool smoke=false;
     bool homeSmoke=false;

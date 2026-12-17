@@ -25,19 +25,19 @@ void LayerCanvas::setRole(QString role){role_=std::move(role);lastPaint_={-1,-1,
 QRectF LayerCanvas::gridRect() const {
     if(!project_)return {};
     const double side=std::max(1.0,std::min((width()-44.0)/project_->dimensions[0],
-                                                 (height()-32.0)/project_->dimensions[2]));
+                                                 (height()-52.0)/project_->dimensions[2]));
     const double w=side*project_->dimensions[0],h=side*project_->dimensions[2];
-    return {(width()-w)*0.5,(height()-h)*0.5,w,h};
+    return {(width()-w)*0.5,(height()-h)*0.5+10.0,w,h};
 }
 void LayerCanvas::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    p.fillRect(rect(),QColor("#181b1d"));
+    p.fillRect(rect(),QColor("#151f27"));
     if(!project_)return;
     p.setRenderHint(QPainter::Antialiasing,false);
     const auto area=gridRect();
     const double side=area.width()/project_->dimensions[0];
-    p.setPen(QPen(QColor("#3b4146"),1));
-    p.setBrush(QColor("#24282c"));
+    p.setPen(QPen(QColor("#44535f"),1));
+    p.setBrush(QColor("#263541"));
     p.drawRect(area);
     for(int z=0;z<project_->dimensions[2];z++) for(int x=0;x<project_->dimensions[0];x++) {
         const QRectF cell(area.x()+x*side,area.y()+z*side,side,side);
@@ -48,7 +48,7 @@ void LayerCanvas::paintEvent(QPaintEvent*) {
         }
     }
     if(side>=4) {
-        p.setPen(QColor("#454b51"));
+        p.setPen(QColor("#425360"));
         for(int x=0;x<=project_->dimensions[0];x++) {
             const double px=area.x()+x*side;
             p.drawLine(QPointF(px,area.y()),QPointF(px,area.bottom()));
@@ -59,7 +59,7 @@ void LayerCanvas::paintEvent(QPaintEvent*) {
         }
     }
     p.setPen(QColor("#a4abb3"));
-    p.drawText(QRectF(8,4,width()-16,20),Qt::AlignLeft,"LAYER Y="+QString::number(layer_)+"   |   X EAST  /  Z SOUTH");
+    p.drawText(QRectF(8,4,width()-16,20),Qt::AlignLeft,"Y = "+QString::number(layer_)+"     X east  /  Z south");
 }
 void LayerCanvas::paintAt(const QPoint& pt){
     if(!project_)return;

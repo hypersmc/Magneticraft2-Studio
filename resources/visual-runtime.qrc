@@ -16,4 +16,7 @@
     <file alias="scene/bronze_forge_hammer.json">../tests/fixtures/animation-v1/animations/bronze_forge_hammer.json</file>
     <file alias="examples/forge_hammer_progress.json">../tests/fixtures/animation-v1/forge_hammer_progress.json</file>
   </qresource>
+  <qresource prefix="/studio/ui">
+    <file alias="gear.png">magneticraft2-gear.png</file>
+  </qresource>
 </RCC>

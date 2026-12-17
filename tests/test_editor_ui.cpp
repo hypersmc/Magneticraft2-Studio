@@ -63,9 +63,21 @@ int main(int argc,char** argv){
     auto* recent=home->findChild<QListWidget*>("RecentProjectsList");
     auto* open=home->findChild<QPushButton*>("OpenProjectFromHome");
     if(!recent||!open||!recent->isVisible()||!open->isVisible()||
-       recent->width()>1050||recent->mapTo(&editor,QPoint(0,recent->height())).y()>editor.height()){
+       recent->mapTo(&editor,QPoint(0,recent->height())).y()>editor.height()){
         qCritical("Project launcher must show Open and Recent without scrolling on a desktop");return 40;
     }
+    auto* overviewNav=home->findChild<QToolButton*>("HomeOverview");
+    auto* recentNav=home->findChild<QToolButton*>("HomeRecent");
+    auto* examplesNav=home->findChild<QToolButton*>("HomeExamples");
+    if(!overviewNav||!recentNav||!examplesNav||washer->icon().isNull()||example->icon().isNull()){
+        qCritical("Project browser navigation or example previews missing");return 43;
+    }
+    examplesNav->click();QTest::qWait(50);
+    if(recent->isVisible()||!example->isVisible())return 44;
+    recentNav->click();QTest::qWait(50);
+    if(!recent->isVisible()||example->isVisible())return 45;
+    overviewNav->click();QTest::qWait(50);
+    if(!recent->isVisible()||!example->isVisible())return 46;
     qInfo("UX CHECKPOINT: new Java block");
     newJava->click();QTest::qWait(250);
     if(editor.isAtHome()||editor.projectKind()!=ProjectKind::JavaBlock){
@@ -109,7 +121,7 @@ int main(int argc,char** argv){
         qCritical("Model context was not restored after Build");return 42;
     }
     if(model->mapToGlobal(QPoint(0,0))!=headerPosition){qCritical("Global header moved in Model");return 37;}
-    if(!rail->isVisible() || !model->isChecked()){qCritical("Model workspace tool rail missing");return 5;}
+    if(!rail->isVisible() || !model->isChecked() || model->icon().isNull()){qCritical("Model workspace tool rail missing");return 5;}
     search->setText("drum");QTest::qWait(30);
     bool drum=false;
     for(int i=0;i<tree->topLevelItemCount();i++){

@@ -22,6 +22,7 @@ class QLabel;
 class QPushButton;
 class QToolButton;
 class QVBoxLayout;
+class QHBoxLayout;
 class QStackedWidget;
 
 namespace studio {
@@ -131,7 +132,7 @@ private:
     int layer_=0;
     Viewport* viewport_=nullptr;
     QWidget* toolRail_=nullptr;
-    QVBoxLayout* railLayout_=nullptr;
+    QHBoxLayout* railLayout_=nullptr;
     QLineEdit* outlinerSearch_=nullptr;
     QLabel* sceneTitle_=nullptr;
     QLabel* sceneInfo_=nullptr;
@@ -148,6 +149,8 @@ private:
     bool animateWorkspace_=false;
     AnimationWorkspace* animationPanel_=nullptr;
     LayerCanvas* layers_=nullptr;
+    QWidget* materialStrip_=nullptr;
+    std::map<std::string,QToolButton*> materialButtons_;
     QWidget* layerContainer_=nullptr;
     QWidget* inspectorPart_=nullptr;
     QWidget* inspectorTransform_=nullptr;

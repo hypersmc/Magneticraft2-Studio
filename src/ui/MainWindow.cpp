@@ -4,6 +4,7 @@
 #include "UvFaceOverview.hpp"
 #include "Viewport.hpp"
 #include "StableLabel.hpp"
+#include "StudioIcons.hpp"
 #include "io/NativeMesh.hpp"
 #include <QJsonDocument>
 #include "StartPage.hpp"
@@ -56,6 +57,8 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMenuBar>
+#include <QMouseEvent>
+#include <functional>
 #include <QMessageBox>
 #include <QScrollArea>
 #include <QSettings>
@@ -80,6 +83,22 @@
 namespace studio {
 
 static QString q(const std::string& value) {return QString::fromStdString(value);}
+// Consume visibility clicks before the tree changes selection/rebuilds its
+// items. Normal row selection and keyboard navigation keep their existing path.
+class SceneTree final : public QTreeWidget {
+public:
+    using QTreeWidget::QTreeWidget;
+    std::function<void(int)> visibilityClicked;
+protected:
+    void mousePressEvent(QMouseEvent* event) override {
+        if(event->button()==Qt::LeftButton&&columnAt(event->position().toPoint().x())==1){
+            auto* item=itemAt(event->position().toPoint());
+            if(item&&visibilityClicked)visibilityClicked(item->data(0,Qt::UserRole).toInt());
+            event->accept();return;
+        }
+        QTreeWidget::mousePressEvent(event);
+    }
+};
 static QDoubleSpinBox* coordinateSpin(QWidget* parent) {
     auto* box=new QDoubleSpinBox(parent);
     box->setRange(-100000.0,100000.0);box->setDecimals(4);
@@ -102,7 +121,7 @@ MainWindow::MainWindow(QWidget* parent):QMainWindow(parent),project_(makeDemo())
     const QByteArray geometry=pref.value("window/v05/geometry").toByteArray();
     if(!geometry.isEmpty())restoreGeometry(geometry);
     else resize(1600,940);
-    const QByteArray state=pref.value("window/v07/state").toByteArray();
+    const QByteArray state=pref.value("window/v07studio/state").toByteArray();
     if(!state.isEmpty())restoreState(state);
     else QTimer::singleShot(0,this,[this](){
         auto* left=findChild<QDockWidget*>("PartsDock");
@@ -116,6 +135,7 @@ MainWindow::MainWindow(QWidget* parent):QMainWindow(parent),project_(makeDemo())
 }
 void MainWindow::buildUI(){
     setObjectName("MainWindow");
+    setWindowIcon(studioBrand());
     setDockOptions(QMainWindow::AllowNestedDocks|QMainWindow::AllowTabbedDocks);
     setDockNestingEnabled(true);
     viewport_=new Viewport(this);
@@ -126,14 +146,9 @@ void MainWindow::buildUI(){
     auto* rootLayout=new QHBoxLayout(central);
     rootLayout->setContentsMargins(0,0,0,0);rootLayout->setSpacing(0);
     toolRail_=new QWidget(central);
-    toolRail_->setObjectName("ToolRail");toolRail_->setFixedWidth(78);
-    railLayout_=new QVBoxLayout(toolRail_);
-    railLayout_->setContentsMargins(3,10,3,8);railLayout_->setSpacing(1);
-    auto* railTitle=new QLabel("TOOLS",toolRail_);
-    railTitle->setObjectName("MicroLabel");railTitle->setAlignment(Qt::AlignCenter);
-    railLayout_->addWidget(railTitle);
-    railLayout_->addSpacing(7);
-    rootLayout->addWidget(toolRail_);
+    toolRail_->setObjectName("ToolRail");
+    railLayout_=new QHBoxLayout(toolRail_);
+    railLayout_->setContentsMargins(0,0,0,0);railLayout_->setSpacing(3);
 
     auto* canvasShell=new QWidget(central);
     canvasShell->setObjectName("EditorCanvasShell");
@@ -145,7 +160,7 @@ void MainWindow::buildUI(){
     sceneTitle_->setObjectName("ContextTitle");sceneRow->addWidget(sceneTitle_);
     sceneInfo_=new StableLabel("",sceneHeader);sceneInfo_->setObjectName("ContextInfo");
     sceneRow->addWidget(sceneInfo_,1);
-    auto* frame=new QPushButton("Frame  F",sceneHeader);
+    auto* frame=new QPushButton(studioIcon(Glyph::Frame),"Frame",sceneHeader);
     frame->setToolTip("Fit entire machine into the viewport (F)");
     connect(frame,&QPushButton::clicked,this,[this](){
         if(animateWorkspace_)viewport_->frameRig();else viewport_->resetCamera();
@@ -256,7 +271,7 @@ void MainWindow::buildUI(){
     rootLayout->addWidget(canvasShell,1);
     setCentralWidget(central);
 
-    auto* objects=new QDockWidget("Outliner",this);
+    auto* objects=new QDockWidget("Scene / Outliner",this);
     objects->setObjectName("PartsDock");
     objects->setFeatures(QDockWidget::DockWidgetMovable|QDockWidget::DockWidgetFloatable|QDockWidget::DockWidgetClosable);
     auto* hierarchy=new QWidget(objects);
@@ -267,30 +282,62 @@ void MainWindow::buildUI(){
     outlinerSearch_->setPlaceholderText("Search parts and groups...");
     outlinerSearch_->setClearButtonEnabled(true);
     hierarchyLayout->addWidget(outlinerSearch_);
-    tree_=new QTreeWidget(hierarchy);
+    tree_=new SceneTree(hierarchy);
     tree_->setObjectName("PartHierarchy");
     tree_->setHeaderHidden(true);tree_->setIndentation(16);
+    tree_->setColumnCount(2);
+    tree_->header()->setSectionResizeMode(0,QHeaderView::Stretch);
+    tree_->header()->setSectionResizeMode(1,QHeaderView::Fixed);
+    tree_->setColumnWidth(1,30);
+    tree_->setIconSize(QSize(16,16));
     tree_->setUniformRowHeights(true);
     tree_->setSelectionMode(QAbstractItemView::SingleSelection);
     tree_->setContextMenuPolicy(Qt::CustomContextMenu);
     hierarchyLayout->addWidget(tree_,1);
     auto* outlinerActions=new QHBoxLayout;
     outlinerActions->setSpacing(6);
-    auto* create=new QPushButton("+ Cube",hierarchy);
+    auto* create=new QPushButton(studioIcon(Glyph::Plus),"Cube",hierarchy);
     create->setObjectName("AddCubeButton");
-    auto* clone=new QPushButton("Duplicate",hierarchy);
-    auto* remove=new QPushButton("Delete",hierarchy);
+    auto* clone=new QPushButton(studioIcon(Glyph::Copy),"",hierarchy);clone->setToolTip("Duplicate selected part");clone->setAccessibleName("Duplicate");
+    auto* remove=new QPushButton(studioIcon(Glyph::Trash),"",hierarchy);remove->setToolTip("Delete selected part");remove->setAccessibleName("Delete");
     outlinerActions->addWidget(create);outlinerActions->addWidget(clone);outlinerActions->addWidget(remove);
     hierarchyLayout->addLayout(outlinerActions);
+    materialStrip_=new QWidget(hierarchy);materialStrip_->setObjectName("MaterialStrip");
+    auto* materialLayout=new QVBoxLayout(materialStrip_);materialLayout->setContentsMargins(0,8,0,0);materialLayout->setSpacing(6);
+    auto* materialTitle=new QLabel("Materials",materialStrip_);materialTitle->setObjectName("ContextTitle");materialLayout->addWidget(materialTitle);
+    auto* swatches=new QGridLayout;swatches->setSpacing(4);
+    int swatchIndex=0;
+    for(const auto* name:{"wood","copper","stone","iron","dark","glass","water"}){
+        const auto color=materialColor(name);
+        QPixmap preview(32,32);preview.fill(QColor::fromRgbF(color.r,color.g,color.b));
+        auto* button=new QToolButton(materialStrip_);
+        button->setText(QString::fromLatin1(name));button->setIcon(QIcon(preview));button->setIconSize(QSize(26,26));
+        button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);button->setProperty("materialSwatch",true);
+        button->setCheckable(true);button->setToolTip(QString("Assign %1 material to selected cuboid").arg(name));
+        button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
+        swatches->addWidget(button,swatchIndex/4,swatchIndex%4);++swatchIndex;
+        materialButtons_[name]=button;
+        connect(button,&QToolButton::clicked,this,[this,name](){
+            if(selected_>=0&&selected_<int(project_.parts.size())) {
+                material_->setCurrentText(QString::fromLatin1(name));
+                refreshInspector();
+            }
+        });
+    }
+    materialLayout->addLayout(swatches);hierarchyLayout->addWidget(materialStrip_);
     objects->setWidget(hierarchy);addDockWidget(Qt::LeftDockWidgetArea,objects);
     objects->setMinimumWidth(220);
     connect(create,&QPushButton::clicked,this,&MainWindow::addPart);
     connect(clone,&QPushButton::clicked,this,&MainWindow::duplicatePart);
     connect(remove,&QPushButton::clicked,this,&MainWindow::removePart);
     connect(outlinerSearch_,&QLineEdit::textChanged,this,&MainWindow::filterOutliner);
-    connect(tree_,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem* item,int){
-        if(item && item->data(0,Qt::UserRole).toInt()>=0)renameSelected();
+    connect(tree_,&QTreeWidget::itemDoubleClicked,this,[this](QTreeWidgetItem* item,int column){
+        if(column==0&&item && item->data(0,Qt::UserRole).toInt()>=0)renameSelected();
     });
+    static_cast<SceneTree*>(tree_)->visibilityClicked=[this](int index){
+        if(index<0||index>=int(project_.parts.size()))return;
+        snapshot();project_.parts[std::size_t(index)].visible=!project_.parts[std::size_t(index)].visible;commitChanged();
+    };
     connect(tree_,&QWidget::customContextMenuRequested,this,[this](const QPoint& point){
         auto* item=tree_->itemAt(point);
         if(!item || item->data(0,Qt::UserRole).toInt()<0)return;
@@ -308,7 +355,7 @@ void MainWindow::buildUI(){
         menu.exec(tree_->viewport()->mapToGlobal(point));
     });
 
-    auto* inspector=new QDockWidget("Object properties",this);
+    auto* inspector=new QDockWidget("Properties",this);
     inspector->setObjectName("PropertiesDock");
     QWidget* container=new QWidget(this);
     auto* scroller=new QScrollArea(this);
@@ -834,10 +881,12 @@ void MainWindow::createMenus(){
     auto* header=addToolBar("Studio header");
     header->setObjectName("StudioHeader");
     header->setMovable(false);header->setFloatable(false);
-    auto* brand=new QLabel("◈  MAGNETICRAFT²",this);
+    auto* brandIcon=new QLabel(this);brandIcon->setPixmap(studioBrand().pixmap(32,32));brandIcon->setFixedSize(32,32);header->addWidget(brandIcon);
+    auto* brand=new QLabel("Magneticraft² Studio",this);
     brand->setObjectName("Brand");header->addWidget(brand);
+    header->addSeparator();
     auto* identity=new QWidget(this);
-    identity->setFixedWidth(200);
+    identity->setFixedWidth(220);
     auto* identityLayout=new QVBoxLayout(identity);
     identityLayout->setContentsMargins(6,0,10,0);identityLayout->setSpacing(0);
     projectHeading_=new StableLabel("",this);projectHeading_->setObjectName("ProjectHeading");
@@ -857,12 +906,13 @@ void MainWindow::createMenus(){
     workspaceAnimate_->setObjectName("WorkspaceAnimate");
     for(auto* button:{workspaceBuild_,workspaceModel_,workspaceUV_,workspaceAnimate_}){
         button->setProperty("workspaceTab",true);button->setCheckable(true);
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);button->setIconSize(QSize(18,18));
         header->addWidget(button);
     }
-    workspaceBuild_->setText("Build");workspaceBuild_->setToolTip("Define the blocks players assemble");
-    workspaceModel_->setText("Model");workspaceModel_->setToolTip("Edit the formed machine geometry");
-    workspaceUV_->setText("UV / Texture");workspaceUV_->setToolTip("Edit per-face texture mapping");
-    workspaceAnimate_->setText("Animate");
+    workspaceBuild_->setIcon(studioIcon(Glyph::Build));workspaceBuild_->setText("Build");workspaceBuild_->setToolTip("Define the blocks players assemble");
+    workspaceModel_->setIcon(studioIcon(Glyph::Cube));workspaceModel_->setText("Model");workspaceModel_->setToolTip("Edit the formed machine geometry");
+    workspaceUV_->setIcon(studioIcon(Glyph::UV));workspaceUV_->setText("UV / Texture");workspaceUV_->setToolTip("Edit per-face texture mapping");
+    workspaceAnimate_->setIcon(studioIcon(Glyph::Animate));workspaceAnimate_->setText("Animate");
     workspaceAnimate_->setToolTip("Create and preview machine rotation and pivots using the same model");
     workspaceBuild_->setAccessibleName("Construction workspace");
     workspaceModel_->setAccessibleName("Model workspace");
@@ -893,18 +943,15 @@ void MainWindow::createMenus(){
         switchWorkspace();
         refreshPartTree();
     });
+    auto* rightSpacer=new QWidget(this);rightSpacer->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);header->addWidget(rightSpacer);
     header->addSeparator();
-    auto* homeButton=new QPushButton("Home",this);
+    auto* homeButton=new QPushButton(studioIcon(Glyph::Home),"Home",this);
     homeButton->setObjectName("HomeButton");
     header->addWidget(homeButton);
     connect(homeButton,&QPushButton::clicked,this,&MainWindow::openHome);
-    auto* newButton=new QPushButton("New",this);
-    auto* openButton=new QPushButton("Open",this);
-    auto* saveButton=new QPushButton("Save",this);
-    auto* exportButton=new QPushButton("Export",this);exportButton->setObjectName("PrimaryAction");
-    for(auto* b:{newButton,openButton,saveButton,exportButton})header->addWidget(b);
-    connect(newButton,&QPushButton::clicked,this,&MainWindow::createNew);
-    connect(openButton,&QPushButton::clicked,this,&MainWindow::openDialog);
+    auto* saveButton=new QPushButton(studioIcon(Glyph::Save),"Save",this);
+    auto* exportButton=new QPushButton(studioIcon(Glyph::Export,QColor("#23180f")),"Export",this);exportButton->setObjectName("PrimaryAction");
+    for(auto* b:{saveButton,exportButton})header->addWidget(b);
     connect(saveButton,&QPushButton::clicked,this,&MainWindow::save);
     connect(exportButton,&QPushButton::clicked,this,&MainWindow::exportDialog);
 
@@ -919,18 +966,19 @@ void MainWindow::createMenus(){
     tool_->addItem("Resize",int('r'));
     tool_->hide();
 
-    const struct {char shortcut;const char* glyph;const char* label;} tools[] = {
-        {'v',"◈","Select"}, {'b',"▣","Draw"}, {'w',"✥","Move"}, {'e',"⟳","Rotate"}, {'r',"⤢","Resize"}
+    const struct {char shortcut;Glyph glyph;const char* label;} tools[] = {
+        {'v',Glyph::Select,"Select"}, {'b',Glyph::Draw,"Draw"}, {'w',Glyph::Move,"Move"}, {'e',Glyph::Rotate,"Rotate"}, {'r',Glyph::Resize,"Resize"}
     };
     for(const auto& spec:tools){
         auto* button=new QToolButton(toolRail_);
         button->setObjectName(QString("Tool%1").arg(spec.label));
         button->setProperty("editorTool",true);button->setCheckable(true);
-        button->setToolButtonStyle(Qt::ToolButtonTextOnly);
-        button->setText(QString("%1\n%2").arg(QString::fromUtf8(spec.glyph),QString::fromLatin1(spec.label)));
+        button->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        button->setIcon(studioIcon(spec.glyph));button->setIconSize(QSize(20,20));
+        button->setText(QString::fromLatin1(spec.label));
         button->setToolTip(QString("%1  (%2)").arg(spec.label).arg(QChar(spec.shortcut).toUpper()));
         button->setAccessibleName(QString(spec.label)+" tool");
-        button->setFixedHeight(54);
+        button->setFixedSize(36,32);
         railLayout_->addWidget(button);
         railButtons_[spec.shortcut]=button;
         connect(button,&QToolButton::clicked,this,[this,spec](){
@@ -940,16 +988,14 @@ void MainWindow::createMenus(){
             viewport_->setFocus();
         });
     }
-    railLayout_->addStretch(1);
-
-
-    // Context controls belong inside the editor canvas, not the global toolbar.
-    // Restoring older Qt dock state can no longer merge them into the header.
-    auto* canvasShell=findChild<QWidget*>("EditorCanvasShell");
-    modelToolbar_=new QToolBar("Modeling context",canvasShell);
-    static_cast<QVBoxLayout*>(canvasShell->layout())->insertWidget(1,modelToolbar_);
+    // A fixed second toolbar hosts contextual tools across the workspace.
+    // A new state key prevents older persisted layouts from merging it into the header.
+    addToolBarBreak(Qt::TopToolBarArea);
+    modelToolbar_=new QToolBar("Workspace tools",this);
+    addToolBar(Qt::TopToolBarArea,modelToolbar_);
     modelToolbar_->setObjectName("ModelContextBar");
     modelToolbar_->setMovable(false);modelToolbar_->setFloatable(false);
+    modelToolbar_->addWidget(toolRail_);modelToolbar_->addSeparator();
     modelToolbar_->addWidget(new QLabel("Snap",this));
     snap_=new QComboBox(this);snap_->setObjectName("SnapSelect");
     snap_->addItem("1 px   ·   1/16",1.0/16.0);
@@ -1026,12 +1072,14 @@ void MainWindow::refreshPartTree(){
     }
     tree_->clear();
     std::map<std::string,QTreeWidgetItem*> groups;
+    const auto folderIcon=studioIcon(Glyph::Folder),cubeIcon=studioIcon(Glyph::Cube),eyeIcon=studioIcon(Glyph::Eye),hiddenIcon=studioIcon(Glyph::EyeOff);
     for(std::size_t i=0;i<project_.parts.size();i++){
         const auto& part=project_.parts[i];
         const auto group=part.group.empty()?std::string("Ungrouped"):part.group;
         if(!groups.count(group)){
             auto* header=new QTreeWidgetItem(tree_);
             header->setText(0,q(group));
+            header->setIcon(0,folderIcon);
             header->setData(0,Qt::UserRole,-1);
             const auto old=expansion.find(group);
             const bool first=groups.empty();
@@ -1042,6 +1090,9 @@ void MainWindow::refreshPartTree(){
         }
         auto* item=new QTreeWidgetItem(groups[group]);
         item->setText(0,q(part.name));
+        item->setIcon(0,cubeIcon);
+        item->setIcon(1,part.visible?eyeIcon:hiddenIcon);
+        item->setToolTip(1,part.visible?"Hide part":"Show part");
         item->setToolTip(0,QString("%1 · %2").arg(q(part.material),q(part.texture)));
         item->setData(0,Qt::UserRole,int(i));
         if(!part.visible)item->setForeground(0,QColor("#667681"));
@@ -1056,6 +1107,7 @@ void MainWindow::refreshPartTree(){
         for(const auto& id:animationPanel_->componentIds()){
             auto* child=new QTreeWidgetItem(rigHeader);
             child->setText(0,id);
+            child->setIcon(0,cubeIcon);
             child->setData(0,Qt::UserRole,-2);
             child->setData(0,Qt::UserRole+1,id);
             if(id==selectedComponent)tree_->setCurrentItem(child);
@@ -1068,6 +1120,10 @@ void MainWindow::refreshPartTree(){
 void MainWindow::refreshInspector(){
     updating_=true;
     const bool enabled=selected_>=0&&selected_<int(project_.parts.size());
+    for(const auto& [name,button]:materialButtons_){
+        QSignalBlocker blocker(button);button->setEnabled(enabled);
+        button->setChecked(enabled&&project_.parts[std::size_t(selected_)].material==name);
+    }
     inspectorEmpty_->setVisible(!enabled);
     inspectorPart_->setVisible(enabled);inspectorTransform_->setVisible(enabled);
     partName_->setEnabled(enabled);groupName_->setEnabled(enabled);material_->setEnabled(enabled);
@@ -1252,6 +1308,7 @@ void MainWindow::switchWorkspace(){
     if(workspaceBuild_)workspaceBuild_->setEnabled(project_.kind!=ProjectKind::JavaBlock);
     if(ghost_)ghost_->setEnabled(project_.kind!=ProjectKind::JavaBlock);
     const bool modeling=isModel&&!uvWorkspace_&&!animated;
+    if(materialStrip_)materialStrip_->setVisible(modeling);
     if(snap_)snap_->setEnabled(modeling);
     if(workPlane_) {
         workPlane_->setEnabled(modeling);
@@ -1263,7 +1320,7 @@ void MainWindow::switchWorkspace(){
     if(modelToolbar_){
         for(auto* action:modelToolbar_->actions())
             if(action->property("modelOnly").toBool())action->setVisible(modeling);
-        modelToolbar_->show();
+        modelToolbar_->setVisible(!atHome_);
     }
     if(!atHome_&&isModel&&!animated){
         if(uvWorkspace_&&textureDock_)textureDock_->raise();
@@ -1351,7 +1408,7 @@ void MainWindow::resetWorkspaceLayout(){
     }
     resizeDocks({findChild<QDockWidget*>("PartsDock"),props},{255,320},Qt::Horizontal);
     switchWorkspace();
-    QSettings pref;pref.remove("window/v07/state");
+    QSettings pref;pref.remove("window/v07studio/state");
 }
 void MainWindow::inspectNativeMesh(){
     const auto name=QFileDialog::getOpenFileName(this,"Inspect Magneticraft2 native mesh",{},"JSON model (*.json)");
@@ -1622,11 +1679,12 @@ void MainWindow::openHome(){
     if(auto* focus=QApplication::focusWidget();focus&&isAncestorOf(focus))focus->clearFocus();
     editorLayoutState_=saveState();
     atHome_=true;
-    if(startPage_)startPage_->setRecentProjects(recentProjects_);
+    if(startPage_){startPage_->showOverview();startPage_->setRecentProjects(recentProjects_);if(hasDocument_)startPage_->setActivePreview(project_);}
     if(animationPanel_)animationPanel_->activate(false);
     if(centralStack_)centralStack_->setCurrentWidget(startPage_);
     for(auto* dock:findChildren<QDockWidget*>())dock->hide();
     if(auto* header=findChild<QToolBar*>("StudioHeader"))header->hide();
+    if(modelToolbar_)modelToolbar_->hide();
     setWindowTitle("Magneticraft2 Studio — Home");
     if(statusMetrics_)statusMetrics_->hide();
     updateNavigation();
@@ -1646,10 +1704,12 @@ void MainWindow::activateEditor(bool resuming){
     centralStack_->setCurrentWidget(editorSurface_);
     if(wasHome&&!editorLayoutState_.isEmpty())restoreState(editorLayoutState_);
     if(auto* header=findChild<QToolBar*>("StudioHeader"))header->show();
+    if(modelToolbar_)modelToolbar_->show();
     if(auto* left=findChild<QDockWidget*>("PartsDock"))left->show();
     if(auto* right=findChild<QDockWidget*>("PropertiesDock"))right->show();
     switchWorkspace();
     if(resuming&&wasHome&&!editorLayoutState_.isEmpty())restoreState(editorLayoutState_);
+    if(modelToolbar_)modelToolbar_->show();
     if(!resuming&&mode_->currentIndex()==1 && !uvWorkspace_){
         if(auto* p=findChild<QDockWidget*>("PropertiesDock"))p->raise();
     }
@@ -1885,7 +1945,7 @@ void MainWindow::exportDialog(){
 void MainWindow::closeEvent(QCloseEvent* event){
     if(!maybeSave()){event->ignore();return;}
     QSettings pref;
-    pref.setValue("window/v05/geometry",saveGeometry());pref.setValue("window/v07/state",atHome_&&!editorLayoutState_.isEmpty()?editorLayoutState_:saveState());
+    pref.setValue("window/v05/geometry",saveGeometry());pref.setValue("window/v07studio/state",atHome_&&!editorLayoutState_.isEmpty()?editorLayoutState_:saveState());
     event->accept();
 }
 

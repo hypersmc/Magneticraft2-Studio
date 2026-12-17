@@ -49,7 +49,7 @@ QPointF UvEditor::toUv(const QPointF& point) const {
 }
 void UvEditor::paintEvent(QPaintEvent*){
     QPainter painter(this);
-    painter.fillRect(rect(),QColor("#181b1d"));
+    painter.fillRect(rect(),QColor("#151f27"));
     if(!isEnabled()){
         painter.setPen(QColor("#9aafbd"));
         painter.drawText(rect().adjusted(16,16,-16,-16),Qt::AlignCenter|Qt::TextWordWrap,
@@ -58,7 +58,7 @@ void UvEditor::paintEvent(QPaintEvent*){
     }
     painter.setRenderHint(QPainter::SmoothPixmapTransform,false);
     const QRectF canvasRect=canvas();
-    painter.fillRect(canvasRect,QColor("#24282c"));
+    painter.fillRect(canvasRect,QColor("#263541"));
     for(int x=0;x<tilesU_;x++)for(int y=0;y<tilesV_;y++){
         const QRectF cell(toScreen(x,y),toScreen(x+1,y+1));
         if(!image_.isNull())painter.drawImage(cell,image_);

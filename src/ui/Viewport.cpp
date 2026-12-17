@@ -276,11 +276,10 @@ void Viewport::updateHud(){
     if(!hud_||!help_)return;
     const bool visible=options_.showFormed;
     hud_->setVisible(visible);help_->setVisible(visible||options_.showConstruction);
-    if(overlay_)overlay_->setVisible(visible && !rigVisible_);
+    if(overlay_)overlay_->setVisible(visible||options_.showConstruction);
     const QString tool=activeTool_=='b'?"DRAW CUBE":activeTool_=='v'?"SELECT":activeTool_=='w'?"MOVE":activeTool_=='e'?"ROTATE":"RESIZE";
     const QString camera=cameraPreset_==1?"TOP":cameraPreset_==2?"FRONT":cameraPreset_==3?"RIGHT":"PERSPECTIVE";
-    hud_->setText(QString("%5  /  %1    ·    %2    ·    SNAP %3    ·    Y %4")
-        .arg(tool,camera,QString::number(gridStep_,'g',3),QString::number(workPlane_,'f',2),rigVisible_?"ANIMATE":"MODEL"));
+    hud_->setText(QString("%1  ·  %2").arg(camera,rigVisible_?"Rig preview":tool));
     hud_->adjustSize();
     help_->setText(!options_.showFormed
         ? "Left drag: orbit (pan in fixed views)   ·   Right / middle drag: pan   ·   Scroll: zoom at cursor"
@@ -407,7 +406,7 @@ QOpenGLTexture* Viewport::getTexture(const std::string& id,const std::string& ma
 void Viewport::paintGL(){
     if(!glReady_) {glClearColor(0.075f,0.11f,0.14f,1);glClear(GL_COLOR_BUFFER_BIT);return;}
     glViewport(0,0,int(width()*devicePixelRatioF()),int(height()*devicePixelRatioF()));
-    glClearColor(0.095f,0.105f,0.115f,1);
+    glClearColor(0.078f,0.114f,0.153f,1);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);
     updateCameraMatrices();
@@ -503,7 +502,7 @@ void Viewport::paintGL(){
     vao_.release();shader_.release();
     glDisable(GL_DEPTH_TEST);
     // Child QWidget composites with the rest of the native desktop UI.
-    if(overlay_&&options_.showFormed)overlay_->update();
+    if(overlay_)overlay_->update();
 }
 double Viewport::worldUnitsPerPixel(double distance) const{
     const double halfHeight=cameraPreset_==0?distance*std::tan(46.0*3.14159265358979323846/360.0):distance*0.55;
@@ -706,6 +705,22 @@ void Viewport::beginHandleDrag(char handle,const QPoint& mouse){
 }
 void Viewport::drawModelOverlay(QPainter& painter){
     painter.setRenderHint(QPainter::Antialiasing,true);
+    // Show the actual orientation in every workspace without a separate
+    // interactive widget intercepting viewport gestures.
+    const QPointF origin(width()-55,58);
+    const QVector3D directions[]={{1,0,0},{0,1,0},{0,0,1}};
+    const QColor colors[]={QColor("#f07872"),QColor("#8acb87"),QColor("#6b9cec")};
+    const char* names[]={"X","Y","Z"};
+    painter.setFont(QFont(painter.font().family(),9,QFont::DemiBold));
+    for(int i=0;i<3;i++){
+        const QVector3D v=view_.mapVector(directions[i]);
+        const QPointF tip=origin+QPointF(v.x()*29,-v.y()*29);
+        painter.setPen(QPen(colors[i],2));
+        painter.drawLine(origin,tip);painter.setBrush(colors[i]);painter.drawEllipse(tip,3,3);
+        if(std::hypot(tip.x()-origin.x(),tip.y()-origin.y())>5)
+            painter.drawText(tip+QPointF(5,-4),QString::fromLatin1(names[i]));
+    }
+    if(!options_.showFormed||rigVisible_)return;
     if(drawing_&&hasDrawPreview_){
         const Bounds b=drawnCuboid(drawStart_,drawEnd_,workPlane_,drawHeight_,gridStep_);
         const auto a=b.from,c=b.to;

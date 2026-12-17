@@ -113,3 +113,24 @@ Reset workspace layout restores defaults. Workspace changes choose relevant
 panels automatically; Home/resume restores the current dock layout. The docking
 state preference uses a new v0.7 key to avoid inheriting older layouts. Project
 data and runtime exports are unchanged.
+
+### v0.7 Studio visual direction
+
+The approved industrial design uses the supplied Magneticraft2 gear mark, slate
+and blue graphite surfaces, restrained copper selection states and one compact
+icon-based tool strip above the docked workspace. The Home sidebar switches
+between Overview, Recent projects and Examples. Current Project includes a
+geometry-derived preview and retains the live document. Example and recent
+thumbnails are material-coloured projections of actual authored geometry or
+construction cells, not photorealistic renders or complete in-game machine rigs.
+Thumbnail generation is bounded: recent files larger than 8 MiB use a generic
+project icon, and very large models skip geometry preview. The editor uses the
+existing OpenGL model and animation preview unchanged.
+
+The scene tree has a dedicated visibility toggle and group/part icons. Material
+swatches assign the existing part material with the normal undo/edit workflow.
+A non-interactive orientation indicator reads the actual viewport camera matrix.
+Home remains a navigation action; New/Open are available from the launcher and
+File menu. The dock state key was bumped again to preserve the two fixed toolbar
+rows. Per-workspace custom layout presets remain a follow-up; the existing
+lock/reset and Home/resume behavior are retained.
