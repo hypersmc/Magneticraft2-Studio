@@ -7,7 +7,8 @@
 
 namespace studio {
 
-static QColor roleColor(const std::string& role) {
+QColor constructionRoleColor(const std::string& role) {
+    if(role=="Air")return QColor("#263541");
     if(role=="Controller")return QColor("#e3a94b");
     if(role.find("Item")!=std::string::npos)return QColor("#6bb986");
     if(role.find("Fluid")!=std::string::npos)return QColor("#58a4c8");
@@ -24,8 +25,8 @@ void LayerCanvas::setLayer(int layer){layer_=layer;lastPaint_={-1,-1,-1};update(
 void LayerCanvas::setRole(QString role){role_=std::move(role);lastPaint_={-1,-1,-1};update();}
 QRectF LayerCanvas::gridRect() const {
     if(!project_)return {};
-    const double side=std::max(1.0,std::min((width()-44.0)/project_->dimensions[0],
-                                                 (height()-52.0)/project_->dimensions[2]));
+    const double side=std::max(1.0,std::min({56.0,(width()-28.0)/project_->dimensions[0],
+                                                 (height()-48.0)/project_->dimensions[2]}));
     const double w=side*project_->dimensions[0],h=side*project_->dimensions[2];
     return {(width()-w)*0.5,(height()-h)*0.5+10.0,w,h};
 }
@@ -43,7 +44,7 @@ void LayerCanvas::paintEvent(QPaintEvent*) {
         const QRectF cell(area.x()+x*side,area.y()+z*side,side,side);
         auto it=project_->cells.find({x,layer_,z});
         if(it!=project_->cells.end()) {
-            QColor color=roleColor(it->second);
+            QColor color=constructionRoleColor(it->second);
             p.fillRect(cell.adjusted(1,1,-1,-1),color);
         }
     }

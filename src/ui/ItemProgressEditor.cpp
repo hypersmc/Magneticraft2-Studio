@@ -33,7 +33,7 @@ QJsonArray vec(QDoubleSpinBox* const fields[3]){
 QWidget* vectorFields(QWidget* parent,QDoubleSpinBox* fields[3],double bound,const QString& name){
     auto* row=new QWidget(parent);auto* layout=new QHBoxLayout(row);layout->setContentsMargins(0,0,0,0);
     for(int i=0;i<3;++i){
-        fields[i]=number(row,-bound,bound,bound==256?1./16.:5.);
+        fields[i]=number(row,-bound,bound,bound==256?1./16.:5.,4);
         fields[i]->setPrefix(QString("XYZ").mid(i,1)+" ");
         fields[i]->setObjectName(name+QString("XYZ").mid(i,1));layout->addWidget(fields[i]);
     }
@@ -47,9 +47,10 @@ ItemProgressEditor::ItemProgressEditor(QWidget* parent):QWidget(parent){
     setObjectName("ItemProgressEditor");
     auto* layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);layout->setSpacing(5);
     capabilities_=new StableLabel("",this);layout->addWidget(capabilities_);
-    auto* columns=new QHBoxLayout;
+    auto* columns=new QVBoxLayout;
     auto* itemBox=new QGroupBox("REAL ITEM BINDING",this);
     auto* form=new QFormLayout(itemBox);form->setContentsMargins(8,15,8,8);form->setSpacing(5);
+    form->setRowWrapPolicy(QFormLayout::WrapAllRows);
     itemChannel_=new QComboBox(itemBox);itemChannel_->setObjectName("AnimationItemChannel");
     form->addRow("Java slot",itemChannel_);
     parent_=new QComboBox(itemBox);parent_->setObjectName("AnimationItemParent");form->addRow("Parent",parent_);
@@ -63,9 +64,10 @@ ItemProgressEditor::ItemProgressEditor(QWidget* parent):QWidget(parent){
     applyItem_=new QPushButton("Apply binding",buttons);applyItem_->setObjectName("AnimationApplyItem");
     auto* add=new QPushButton("New item component",buttons);add->setObjectName("AnimationAddItem");
     buttonRow->addWidget(applyItem_);buttonRow->addWidget(add);form->addRow(buttons);
-    columns->addWidget(itemBox,2);
+    columns->addWidget(itemBox);
 
-    auto* trackBox=new QGroupBox("PROCESS PROGRESS  /  LINEAR KEYFRAMES",this);
+    auto* trackBox=new QGroupBox("Processing keyframes",this);
+    keysPanel_=trackBox;
     auto* tracksLayout=new QVBoxLayout(trackBox);tracksLayout->setContentsMargins(8,12,8,8);
     auto* trackRow=new QHBoxLayout;
     tracks_=new QComboBox(trackBox);tracks_->setObjectName("AnimationProgressTrack");
@@ -76,17 +78,17 @@ ItemProgressEditor::ItemProgressEditor(QWidget* parent):QWidget(parent){
     keys_->setHorizontalHeaderLabels({"Progress","X","Y","Z","Rot X","Rot Y","Rot Z"});
     keys_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
     keys_->verticalHeader()->setVisible(false);keys_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    keys_->setMinimumHeight(95);tracksLayout->addWidget(keys_,1);
+    keys_->setMinimumHeight(65);tracksLayout->addWidget(keys_,1);
     auto* keyButtons=new QHBoxLayout;
-    auto* addKey=new QPushButton("+ Key at playhead",trackBox);addKey->setObjectName("AnimationAddKey");
-    auto* remove=new QPushButton("Remove key",trackBox);remove->setObjectName("AnimationRemoveKey");
-    auto* demo=new QPushButton("Hammer test curve",trackBox);demo->setObjectName("AnimationProgressExample");
+    auto* addKey=new QPushButton("+ Key",trackBox);addKey->setObjectName("AnimationAddKey");
+    auto* remove=new QPushButton("Remove",trackBox);remove->setObjectName("AnimationRemoveKey");
+    auto* demo=new QPushButton("Hammer curve",trackBox);demo->setObjectName("AnimationProgressExample");
     applyTrack_=new QPushButton("Apply keys",trackBox);applyTrack_->setObjectName("AnimationApplyProgress");
     for(auto* b:{addKey,remove,demo,applyTrack_})keyButtons->addWidget(b);
-    tracksLayout->addLayout(keyButtons);columns->addWidget(trackBox,3);
-    layout->addLayout(columns,1);
+    tracksLayout->addLayout(keyButtons);
+    layout->addLayout(columns);
 
-    auto* preview=new QHBoxLayout;
+    auto* preview=new QVBoxLayout;
     transport_=new QWidget(this);
     transport_->setObjectName("AnimationProgressTransport");
     auto* timeline=new QHBoxLayout(transport_);timeline->setContentsMargins(0,0,0,0);
@@ -94,16 +96,16 @@ ItemProgressEditor::ItemProgressEditor(QWidget* parent):QWidget(parent){
     representativeChannel_=new QComboBox(this);representativeChannel_->setObjectName("AnimationRepresentativeChannel");
     preview->addWidget(representativeChannel_);
     representative_=new QLineEdit(this);representative_->setPlaceholderText("item ID; empty = empty slot");
-    representative_->setObjectName("AnimationRepresentativeItem");preview->addWidget(representative_,2);
+    representative_->setObjectName("AnimationRepresentativeItem");preview->addWidget(representative_);
     auto* useItem=new QPushButton("Preview item",this);useItem->setObjectName("AnimationUseRepresentative");preview->addWidget(useItem);
-    slider_=new QSlider(Qt::Horizontal,this);slider_->setObjectName("AnimationProgressSlider");slider_->setRange(0,10000);timeline->addWidget(new QLabel("Normalized progress",this));timeline->addWidget(slider_,2);
-    progress_=number(this,0,1,.01,4);progress_->setObjectName("AnimationNormalizedProgress");timeline->addWidget(progress_);
-    rate_=number(this,0,1,.05,3);rate_->setValue(.1);rate_->setSuffix(" /s");
+    slider_=new QSlider(Qt::Horizontal,this);slider_->setObjectName("AnimationProgressSlider");slider_->setRange(0,10000);timeline->addWidget(new QLabel("Progress",this));timeline->addWidget(slider_,2);
+    progress_=number(this,0,1,.01,4);progress_->setMaximumWidth(110);progress_->setObjectName("AnimationNormalizedProgress");timeline->addWidget(progress_);
+    rate_=number(this,0,1,.05,3);rate_->setMaximumWidth(100);rate_->setValue(.1);rate_->setSuffix(" /s");
     rate_->setToolTip("Explicit preview playback only. Never exported; the server supplies recipe progress.");timeline->addWidget(rate_);
-    layout->addLayout(preview);layout->addWidget(transport_);
+    layout->addLayout(preview);
     status_=new StableLabel("Java supplies the real synchronized ItemStack. This is a representative preview, not inventory.",this);
     status_->setObjectName("AnimationItemProgressStatus");layout->addWidget(status_);
-    setMinimumSize(780,385);
+    layout->addStretch(1);
     connect(applyItem_,&QPushButton::clicked,this,&ItemProgressEditor::applyItem);
     connect(applyTrack_,&QPushButton::clicked,this,&ItemProgressEditor::applyTrack);
     connect(tracks_,&QComboBox::currentIndexChanged,this,[this](){if(!updating_)loadTrack();});

@@ -50,6 +50,8 @@ public:
     void setDrawHeight(double height);
     void setGridStep(double step);
     void setCameraPreset(int preset); // 0 perspective, 1 top, 2 front, 3 right
+    void setSolidPreview(bool solid){solidPreview_=solid;update();}
+    bool solidPreview() const{return solidPreview_;}
     bool rendererReady() const { return glReady_; }
     QPointF gizmoCenterOnScreen() const;
     QPointF projectPoint(Vec3 worldPoint) const; // Current view projection, also used by gizmos.
@@ -147,6 +149,7 @@ private:
     double drawHeight_=1.0;
     double gridStep_=1.0/16.0;
     int cameraPreset_=0;
+    bool solidPreview_=false;
     double dragAccum_=0;
     double emittedDrag_=0;
     QPoint dragMouseStart_;

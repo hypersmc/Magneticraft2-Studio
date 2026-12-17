@@ -134,3 +134,29 @@ Home remains a navigation action; New/Open are available from the launcher and
 File menu. The dock state key was bumped again to preserve the two fixed toolbar
 rows. Per-workspace custom layout presets remain a follow-up; the existing
 lock/reset and Home/resume behavior are retained.
+
+
+### v0.7 workspace composition
+
+Build uses a bounded right-hand construction panel with dimension readout,
+editable layer grid, and the actual project role palette (including Air).
+The construction preview displays all layers by default; uncheck Preview all
+layers to isolate the current layer. No formed parts are generated from these
+role cells. The grid and palette use matching role colors.
+
+The Model outliner reserves only a fixed-width visibility column, allowing
+names to use the remaining width. Textured and Solid viewport modes are
+presentation-only: Solid uses material colors without changing geometry,
+UVs, texture bindings or export. Missing PNG warnings remain visible, and
+representative item sprites in Animate retain their texture cutout.
+
+UV opens with approximately 40% of the central space for the six-face net/atlas
+and 60% for the existing 3D viewport (subject to window size and user resizing).
+Animate places component settings to the right, with a resizable bottom
+preview area: mechanical angle controls on the Mechanical tab, normalized
+processing progress and the actual editable keyframe table on the Items tab.
+Play/pause and supported machine state controls remain accessible in either
+tab. No extra animation runtime, simulated inventory, or exported preview
+state is introduced. Existing Studio project and resource format versions
+remain unchanged. The dock preference key has been bumped for the new layout;
+the old saved window geometry is retained.

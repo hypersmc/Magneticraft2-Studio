@@ -1,8 +1,10 @@
 #pragma once
 #include "core/Project.hpp"
 #include <QWidget>
+#include <QColor>
 
 namespace studio {
+QColor constructionRoleColor(const std::string& role);
 
 class LayerCanvas : public QWidget {
     Q_OBJECT
@@ -11,7 +13,7 @@ public:
     void setProject(const Project* project);
     void setLayer(int layer);
     void setRole(QString role);
-    QSize sizeHint() const override { return {640,240}; }
+    QSize sizeHint() const override { return {320,280}; }
 signals:
     void paintRequested(int x,int y,int z,QString role);
 protected:

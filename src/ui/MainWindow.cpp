@@ -55,6 +55,7 @@
 #include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMouseEvent>
@@ -121,7 +122,7 @@ MainWindow::MainWindow(QWidget* parent):QMainWindow(parent),project_(makeDemo())
     const QByteArray geometry=pref.value("window/v05/geometry").toByteArray();
     if(!geometry.isEmpty())restoreGeometry(geometry);
     else resize(1600,940);
-    const QByteArray state=pref.value("window/v07studio/state").toByteArray();
+    const QByteArray state=pref.value("window/v07workspaces/state").toByteArray();
     if(!state.isEmpty())restoreState(state);
     else QTimer::singleShot(0,this,[this](){
         auto* left=findChild<QDockWidget*>("PartsDock");
@@ -171,8 +172,14 @@ void MainWindow::buildUI(){
     auto* splitter=new QSplitter(Qt::Vertical,canvasShell);
     splitter->setObjectName("MainViewportSplitter");
     splitter->setChildrenCollapsible(false);
-    splitter->addWidget(viewport_);
+    auto* viewportColumn=new QSplitter(Qt::Vertical,splitter);
+    viewportColumn->setObjectName("AnimationPreviewSplitter");
+    viewportColumn->setChildrenCollapsible(false);
+    viewportColumn->addWidget(viewport_);
+    splitter->addWidget(viewportColumn);
     layerContainer_=new QWidget(canvasShell);
+    layerContainer_->setObjectName("ConstructionPanel");
+    layerContainer_->setMinimumWidth(290);layerContainer_->setMaximumWidth(410);
     auto* layerLayout=new QVBoxLayout(layerContainer_);
     layerLayout->setContentsMargins(0,0,0,0);
     layerLayout->setSpacing(0);
@@ -189,10 +196,30 @@ void MainWindow::buildUI(){
     role_->setObjectName("ConstructionBrush");layerRow->addWidget(role_);
     layerRow->addStretch(1);
     layerLayout->addWidget(layerToolbar);
+    auto* layerDimensions=new QLabel(layerContainer_);
+    layerDimensions->setObjectName("ConstructionDimensions");
+    layerDimensions->setContentsMargins(14,8,14,4);
+    layerLayout->addWidget(layerDimensions);
+    auto* allLayers=new QCheckBox("Preview all layers",layerContainer_);
+    allLayers->setObjectName("ConstructionAllLayers");allLayers->setChecked(true);
+    layerLayout->addWidget(allLayers);
+    connect(allLayers,&QCheckBox::toggled,this,[this](){refreshScene();});
     layerLayout->addWidget(layers_,1);
+    auto* rolesTitle=new QLabel("Construction roles",layerContainer_);
+    rolesTitle->setContentsMargins(14,8,14,4);rolesTitle->setObjectName("ContextTitle");
+    layerLayout->addWidget(rolesTitle);
+    auto* palette=new QListWidget(layerContainer_);
+    palette->setObjectName("ConstructionRolePalette");palette->setIconSize(QSize(18,18));
+    palette->setMinimumHeight(140);palette->setMaximumHeight(240);
+    layerLayout->addWidget(palette);
+    connect(palette,&QListWidget::currentRowChanged,role_,&QComboBox::setCurrentIndex);
+    connect(role_,QOverload<int>::of(&QComboBox::currentIndexChanged),palette,&QListWidget::setCurrentRow);
     splitter->addWidget(layerContainer_);
     animationPanel_=new AnimationWorkspace(viewport_,splitter);
     splitter->addWidget(animationPanel_);
+    viewportColumn->addWidget(animationPanel_->timelineWidget());
+    viewportColumn->setStretchFactor(0,1);viewportColumn->setStretchFactor(1,0);
+    animationPanel_->timelineWidget()->hide();
     animationPanel_->hide();
     splitter->setStretchFactor(0,3);
     splitter->setStretchFactor(1,1);
@@ -264,8 +291,8 @@ void MainWindow::buildUI(){
     uvLayout->addWidget(uvCanvas_,6);
     mainViews->addWidget(uvWorkspacePanel_);
     mainViews->addWidget(splitter);
-    mainViews->setStretchFactor(0,3);
-    mainViews->setStretchFactor(1,2);
+    mainViews->setStretchFactor(0,0);
+    mainViews->setStretchFactor(1,1);
     uvWorkspacePanel_->hide();
     canvasLayout->addWidget(mainViews,1);
     rootLayout->addWidget(canvasShell,1);
@@ -286,6 +313,7 @@ void MainWindow::buildUI(){
     tree_->setObjectName("PartHierarchy");
     tree_->setHeaderHidden(true);tree_->setIndentation(16);
     tree_->setColumnCount(2);
+    tree_->header()->setStretchLastSection(false);
     tree_->header()->setSectionResizeMode(0,QHeaderView::Stretch);
     tree_->header()->setSectionResizeMode(1,QHeaderView::Fixed);
     tree_->setColumnWidth(1,30);
@@ -311,7 +339,8 @@ void MainWindow::buildUI(){
         const auto color=materialColor(name);
         QPixmap preview(32,32);preview.fill(QColor::fromRgbF(color.r,color.g,color.b));
         auto* button=new QToolButton(materialStrip_);
-        button->setText(QString::fromLatin1(name));button->setIcon(QIcon(preview));button->setIconSize(QSize(26,26));
+        QIcon swatch(preview);swatch.addPixmap(preview,QIcon::Disabled);
+        button->setText(QString::fromLatin1(name));button->setIcon(swatch);button->setIconSize(QSize(26,26));
         button->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);button->setProperty("materialSwatch",true);
         button->setCheckable(true);button->setToolTip(QString("Assign %1 material to selected cuboid").arg(name));
         button->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Fixed);
@@ -434,7 +463,7 @@ void MainWindow::createInspector(){
         label->setObjectName("MicroLabel");tf->addWidget(label,row+1,0);
         for(int i=0;i<3;i++){
             QDoubleSpinBox* spin=coordinateSpin(transform);
-            spin->setMinimumWidth(71);spin->setMaximumWidth(130);
+            spin->setMinimumWidth(67);spin->setMaximumWidth(110);
             if(row==0)from_[i]=spin;
             if(row==1)to_[i]=spin;
             if(row==2){angle_[i]=spin;spin->setRange(-3600,3600);spin->setSingleStep(5);}
@@ -579,7 +608,7 @@ void MainWindow::refreshTexturePanel(){
                 : QString("All %1 referenced Minecraft PNGs are loaded.").arg(needed.size()));
             missingAssetsLabel_->setStyleSheet("QLabel { color:#8ac8ad; }");
         }else {
-            missingAssetsLabel_->setText(QString("%1 missing texture%2. The viewport displays a magenta checker for missing assets, not a substitute.\n%3\nLoad the Minecraft 1.20.1 client JAR or a texture pack to resolve them.")
+            missingAssetsLabel_->setText(QString("%1 missing texture%2. Textured preview marks missing assets with a magenta checker.\n%3\nLoad the Minecraft 1.20.1 client JAR or a texture pack to resolve them.")
                 .arg(missing.size()).arg(missing.size()==1?"":"s")
                 .arg(missing.mid(0,4).join("\n")+(missing.size()>4?"\n...":"")));
             missingAssetsLabel_->setStyleSheet("QLabel { color:#e3af79; }");
@@ -1018,6 +1047,11 @@ void MainWindow::createMenus(){
     viewPreset_=new QComboBox(this);viewPreset_->setObjectName("CameraPreset");
     viewPreset_->addItems({"Perspective","Top","Front","Right"});
     modelToolbar_->addWidget(viewPreset_);
+    auto* shading=new QComboBox(this);shading->setObjectName("ViewportShading");
+    shading->addItems({"Textured","Solid"});
+    shading->setToolTip("Solid shows geometry without textures; it does not change the exported model.");
+    modelToolbar_->addWidget(shading);
+    connect(shading,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int index){viewport_->setSolidPreview(index==1);});
     ghost_=new QCheckBox("Show build guides",this);ghost_->setObjectName("ShowBuildGuides");
     modelToolbar_->addWidget(ghost_)->setProperty("modelOnly",true);
     connect(mode_,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int){switchWorkspace();});
@@ -1060,6 +1094,20 @@ void MainWindow::refreshRolePalette(){
     if(which<0)which=std::max(0,role_->findText("Frame"));
     role_->setCurrentIndex(which);
     layers_->setRole(role_->currentText());
+    if(auto* palette=findChild<QListWidget*>("ConstructionRolePalette")){
+        QSignalBlocker block(palette);
+        palette->clear();
+        for(int i=0;i<role_->count();++i){
+            const auto name=role_->itemText(i);
+            QPixmap color(18,18);color.fill(constructionRoleColor(name.toStdString()));
+            auto* item=new QListWidgetItem(QIcon(color),name,palette);
+            const auto found=project_.palette.find(name.toStdString());
+            if(found!=project_.palette.end())item->setToolTip(q(found->second));
+        }
+        palette->setCurrentRow(which);
+    }
+    if(auto* label=findChild<QLabel*>("ConstructionDimensions"))
+        label->setText(QString("%1 × %2 × %3 blocks").arg(project_.dimensions[0]).arg(project_.dimensions[1]).arg(project_.dimensions[2]));
 }
 void MainWindow::refreshPartTree(){
     QSignalBlocker blocker(tree_);
@@ -1158,7 +1206,8 @@ void MainWindow::refreshScene(){
     view.showConstruction=!formed || (ghost_ && ghost_->isChecked());
     view.showFormed=formed;
     view.ghostStructure=formed;
-    view.layer=formed?-1:layer_;
+    const auto* allLayers=findChild<QCheckBox*>("ConstructionAllLayers");
+    view.layer=formed||(allLayers&&allLayers->isChecked())?-1:layer_;
     view.gridY=formed?workPlane_->value():0.0;
     view.selectedPart=selected_;
     if(animateWorkspace_ && animationPanel_){
@@ -1288,20 +1337,47 @@ void MainWindow::switchWorkspace(){
     const bool isModel=mode_->currentIndex()==1;
     if(!isModel){uvWorkspace_=false;animateWorkspace_=false;}
     const bool animated=isModel && animateWorkspace_ && project_.kind==ProjectKind::Multiblock;
+    const bool enteringBuild=!isModel&&layerContainer_->isHidden();
+    const bool enteringAnimation=animated&&animationPanel_->isHidden();
     layerContainer_->setVisible(!isModel);
     if(auto* split=findChild<QSplitter*>("MainViewportSplitter")){
-        const auto orientation=isModel?Qt::Vertical:Qt::Horizontal;
+        const auto orientation=isModel&&!animated?Qt::Vertical:Qt::Horizontal;
         if(split->orientation()!=orientation){
             split->setOrientation(orientation);
-            if(!isModel)split->setSizes({650,420,0});
-            else split->setSizes({550,0,350});
+            if(!isModel)split->setSizes({std::max(350,split->width()-360),360,0});
+            else if(animated)split->setSizes({std::max(350,split->width()-410),0,410});
+            else split->setSizes({split->height(),0,0});
         }
     }
     if(auto* parts=findChild<QDockWidget*>("PartsDock"))
         parts->setVisible(!atHome_&&isModel);
-    if(animationPanel_)animationPanel_->setVisible(animated);
+    if(animationPanel_){
+        animationPanel_->setVisible(animated);
+        animationPanel_->timelineWidget()->setVisible(animated);
+    }
+    if(enteringAnimation){
+        if(auto* preview=findChild<QSplitter*>("AnimationPreviewSplitter"))
+            preview->setSizes({std::max(280,preview->height()-270),270});
+    }
+    if(auto* split=findChild<QSplitter*>("MainViewportSplitter")){
+        if(enteringBuild)split->setSizes({std::max(350,split->width()-360),360,0});
+        else if(enteringAnimation)split->setSizes({std::max(350,split->width()-410),0,410});
+    }
     if(toolRail_)toolRail_->setVisible(isModel&&!uvWorkspace_&&!animated);
-    if(uvWorkspacePanel_)uvWorkspacePanel_->setVisible(isModel&&uvWorkspace_);
+    const bool showUv=isModel&&uvWorkspace_;
+    const bool enteringUv=showUv&&uvWorkspacePanel_->isHidden();
+    if(uvWorkspacePanel_)uvWorkspacePanel_->setVisible(showUv);
+    if(enteringUv){
+        QTimer::singleShot(0,this,[this](){
+            if(!uvWorkspace_||atHome_)return;
+            auto* split=findChild<QSplitter*>("UVWorkspaceSplitter");
+            if(split){
+                const int available=split->width()-split->handleWidth();
+                const int uvWidth=std::max(330,std::min(available*2/5,available-350));
+                split->setSizes({uvWidth,std::max(350,available-uvWidth)});
+            }
+        });
+    }
     if(textureDock_)textureDock_->setVisible(!atHome_&&isModel&&!animated);
     if(auto* properties=findChild<QDockWidget*>("PropertiesDock"))
         properties->setVisible(!atHome_&&isModel&&!animated);
@@ -1408,7 +1484,7 @@ void MainWindow::resetWorkspaceLayout(){
     }
     resizeDocks({findChild<QDockWidget*>("PartsDock"),props},{255,320},Qt::Horizontal);
     switchWorkspace();
-    QSettings pref;pref.remove("window/v07studio/state");
+    QSettings pref;pref.remove("window/v07workspaces/state");
 }
 void MainWindow::inspectNativeMesh(){
     const auto name=QFileDialog::getOpenFileName(this,"Inspect Magneticraft2 native mesh",{},"JSON model (*.json)");
@@ -1945,7 +2021,7 @@ void MainWindow::exportDialog(){
 void MainWindow::closeEvent(QCloseEvent* event){
     if(!maybeSave()){event->ignore();return;}
     QSettings pref;
-    pref.setValue("window/v05/geometry",saveGeometry());pref.setValue("window/v07studio/state",atHome_&&!editorLayoutState_.isEmpty()?editorLayoutState_:saveState());
+    pref.setValue("window/v05/geometry",saveGeometry());pref.setValue("window/v07workspaces/state",atHome_&&!editorLayoutState_.isEmpty()?editorLayoutState_:saveState());
     event->accept();
 }
 

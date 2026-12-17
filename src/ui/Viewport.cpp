@@ -180,8 +180,8 @@ void Viewport::resetCamera(){
     target_={d[0]*0.5f,float(centerY),d[2]*0.5f};
     const double diagonal=std::sqrt(double(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]));
     const double aspect=std::max(0.2,double(std::max(1,width()))/std::max(1,height()));
-    const double spread=cameraPreset_==0 ? std::tan(46.0*3.14159265358979323846/360.0) : 0.55;
-    const double fit=(diagonal*0.5)/(spread*aspect)*1.18;
+    const double halfAngle=std::atan(std::tan(46.0*3.14159265358979323846/360.0)*std::min(1.0,aspect));
+    const double fit=diagonal*0.5/(cameraPreset_==0?std::sin(halfAngle):0.55*std::min(1.0,aspect))*1.18;
     distance_=std::max({5.0,diagonal*1.5,fit});
     yaw_=0.7;pitch_=0.55;update();
 }
@@ -245,6 +245,7 @@ in vec3 vNormal;
 in vec2 vUv;
 uniform sampler2D uTexture;
 uniform bool uTextured;
+uniform vec3 uSolidTint;
 uniform bool uUnlit;
 uniform bool uClampUv;
 uniform int uRenderLayer;
@@ -256,7 +257,7 @@ void main(){
     if(uTextured && uClampUv){vec2 edge=0.5/vec2(textureSize(uTexture,0));uv=clamp(uv,edge,vec2(1.0)-edge);}
     vec4 diffuse=uTextured?texture(uTexture,uv):vec4(1.0);
     if(uRenderLayer==1 && diffuse.a<0.5)discard;
-    fragColor=vec4(vColor*diffuse.rgb*l,diffuse.a);
+    fragColor=vec4(vColor*uSolidTint*diffuse.rgb*l,diffuse.a);
 }
 )";
     glReady_ = shader_.addShaderFromSourceCode(QOpenGLShader::Vertex,vertex) &&
@@ -417,6 +418,7 @@ void Viewport::paintGL(){
     shader_.setUniformValue("uNormalMat",unrotated.normalMatrix());
     shader_.setUniformValue("uUvScroll",0.0f);
     shader_.setUniformValue("uTexture",0);
+    shader_.setUniformValue("uSolidTint",QVector3D(1,1,1));
     shader_.setUniformValue("uUnlit",0);
     shader_.setUniformValue("uClampUv",0);
     shader_.setUniformValue("uRenderLayer",0);
@@ -432,7 +434,9 @@ void Viewport::paintGL(){
         for(const auto& draw:mesh_.draws){
             shader_.setUniformValue("uUnlit",int(draw.unlit));
             shader_.setUniformValue("uClampUv",int(draw.clampUv));
-            auto* tex=draw.useTexture?getTexture(draw.texture,draw.material):nullptr;
+            auto* tex=draw.useTexture&&!solidPreview_?getTexture(draw.texture,draw.material):nullptr;
+            const auto tint=materialColor(draw.material);
+            shader_.setUniformValue("uSolidTint",solidPreview_&&draw.useTexture?QVector3D(tint.r,tint.g,tint.b):QVector3D(1,1,1));
             shader_.setUniformValue("uTextured",int(tex!=nullptr));
             if(tex)tex->bind(0);
             glDrawArrays(GL_TRIANGLES,GLint(draw.first),GLsizei(draw.count));
@@ -442,6 +446,7 @@ void Viewport::paintGL(){
         shader_.setUniformValue("uClampUv",0);
         solid_.release();
     }
+    shader_.setUniformValue("uSolidTint",QVector3D(1,1,1));
     drawBuffer(lines_,mesh_.lines,GL_LINES);
     if(rigVisible_)uploadRigBuffers();
     // Cache actual model and belt vertices once, then animate GPU matrices and
@@ -469,7 +474,11 @@ void Viewport::paintGL(){
         for(const auto& draw:mesh.draws){
             shader_.setUniformValue("uUnlit",int(draw.unlit));
             shader_.setUniformValue("uClampUv",int(draw.clampUv));
-            QOpenGLTexture* texture=draw.useTexture?getTexture(draw.texture,draw.material):nullptr;
+            // Preserve actual sprite cutout silhouettes for representative items.
+            const bool solid=solidPreview_&&resource.rfind("__item/",0)!=0;
+            QOpenGLTexture* texture=draw.useTexture&&!solid?getTexture(draw.texture,draw.material):nullptr;
+            const auto tint=materialColor(draw.material);
+            shader_.setUniformValue("uSolidTint",solid&&draw.useTexture?QVector3D(tint.r,tint.g,tint.b):QVector3D(1,1,1));
             shader_.setUniformValue("uTextured",int(texture!=nullptr));
             if(texture)texture->bind(0);
             glDrawArrays(GL_TRIANGLES,GLint(draw.first),GLsizei(draw.count));
@@ -477,6 +486,7 @@ void Viewport::paintGL(){
         shader_.setUniformValue("uTextured",0);
         shader_.setUniformValue("uUnlit",0);
         shader_.setUniformValue("uClampUv",0);
+        shader_.setUniformValue("uSolidTint",QVector3D(1,1,1));
         mesh.vertices.release();
         if(transparent)glDisable(GL_BLEND);
     };

@@ -116,7 +116,18 @@ int main(int argc,char** argv){
        layers->orientation()!=Qt::Horizontal){
         qCritical("Build must expose the layer editor rather than disabled modeling controls");return 41;
     }
+    auto* construction=editor.findChild<QWidget*>("ConstructionPanel");
+    auto* palette=editor.findChild<QListWidget*>("ConstructionRolePalette");
+    if(!construction||construction->width()>410||!palette||palette->count()<2){qCritical("Construction palette missing or oversized");return 44;}
+    auto* brush=editor.findChild<QComboBox*>("ConstructionBrush");
+    palette->setCurrentRow(0);
+    if(!brush||brush->currentText()!="Air"){qCritical("Construction palette did not change brush");return 45;}
     model->click();QTest::qWait(150);
+    auto* shade=editor.findChild<QComboBox*>("ViewportShading");
+    if(!shade){qCritical("Viewport shading selector missing");return 46;}
+    shade->setCurrentIndex(1);
+    if(!viewport->solidPreview()){qCritical("Solid preview selection failed");return 47;}
+    shade->setCurrentIndex(0);
     if(!snap->isVisible()||!partDock->isVisible()||layers->orientation()!=Qt::Vertical){
         qCritical("Model context was not restored after Build");return 42;
     }
@@ -158,6 +169,7 @@ int main(int argc,char** argv){
     if(faceDropdown->currentIndex()!=4 || overview->selectedFace()!=4){
         qCritical("Selecting the Up face in the overview did not activate its independent UV mapping");return 15;
     }
+    if(viewport->width()<350 || viewport->width()<workspace->width()){qCritical("UV workspace squeezed the shared model viewport");return 43;}
     if(atlas->width()<260){qCritical("UV canvas is still constrained to a tiny dock");return 16;}
     if(argc>2 && !editor.grab().save(QString::fromLocal8Bit(argv[2]))){qCritical("Could not capture six-face UV workspace");return 17;}
     model->click();QTest::qWait(180);
@@ -174,7 +186,7 @@ int main(int argc,char** argv){
     }
     auto* machine=animation->findChild<QComboBox*>("AnimationMachine");
     auto* component=animation->findChild<QComboBox*>("AnimationComponent");
-    auto* source=animation->findChild<QComboBox*>("AnimationPhysicalSource");
+    auto* source=editor.findChild<QComboBox*>("AnimationPhysicalSource");
     auto* phase=animation->findChild<QDoubleSpinBox*>("AnimationRotationPhase");
     auto* addRotation=animation->findChild<QPushButton*>("AnimationApplyRotation");
     if(!machine||!component||!source||!phase||!addRotation)return 20;
@@ -228,7 +240,7 @@ int main(int argc,char** argv){
     if(!drumPart)return 25;
     tree->setCurrentItem(drumPart);QTest::qWait(100);
     auto* bind=animation->findChild<QPushButton*>("AnimationBindPart");
-    auto* physicalAngle=animation->findChild<QDoubleSpinBox*>("AnimationPhysicalAngle");
+    auto* physicalAngle=editor.findChild<QDoubleSpinBox*>("AnimationPhysicalAngle");
     if(!bind||!physicalAngle||!bind->isEnabled())return 26;
     qInfo("UX CHECKPOINT: binding authored cuboid");
     bind->click();QTest::qWait(250);

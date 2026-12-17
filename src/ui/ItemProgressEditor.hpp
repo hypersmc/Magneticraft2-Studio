@@ -31,6 +31,7 @@ public:
     // May be reparented by the host workspace so the progress playhead stays
     // visible while the larger item/keyframe inspector scrolls.
     QWidget* transportWidget() const { return transport_; }
+    QWidget* keysWidget() const {return keysPanel_;}
 signals:
     void documentEdited(const QJsonObject& manifest,const QJsonObject& scene);
     void previewChanged(bool assetsChanged);
@@ -52,6 +53,7 @@ private:
     QDoubleSpinBox *offset_[3]{},*rotation_[3]{},*scale_,*progress_,*rate_;
     QSlider* slider_;
     QWidget* transport_=nullptr;
+    QWidget* keysPanel_=nullptr;
     QTableWidget* keys_;
     QLabel *status_,*capabilities_;
     QLineEdit* representative_;

@@ -29,6 +29,7 @@ public:
     explicit AnimationWorkspace(Viewport* viewport,QWidget* parent=nullptr);
     void setProject(const Project& project,const QJsonObject& visualRuntime);
     void activate(bool visible);
+    QWidget* timelineWidget() const {return timeline_;}
     QStringList componentIds() const;
     QStringList boundComponentIds() const;
     void setAuthoredProject(const Project& project);
@@ -66,6 +67,7 @@ private:
 
     Viewport* viewport_=nullptr;
     ItemProgressEditor* itemEditor_=nullptr;
+    QWidget* timeline_=nullptr;
     QComboBox* machine_=nullptr;
     QComboBox* component_=nullptr;
     QComboBox* track_=nullptr;

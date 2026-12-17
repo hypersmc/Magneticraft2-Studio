@@ -28,6 +28,8 @@
 #include <QTimer>
 #include <QTabWidget>
 #include <QScrollArea>
+#include <QStackedWidget>
+#include <QGridLayout>
 #include <QFile>
 #include <QSaveFile>
 #include <QDir>
@@ -52,49 +54,49 @@ QString selectedTrack(const QComboBox* box){return box->currentData().toString()
 AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     :QWidget(parent),viewport_(viewport){
     setObjectName("AnimationWorkspacePanel");
-    setMinimumHeight(420);
+    setMinimumWidth(360);
+    setMaximumWidth(500);
     auto* main=new QVBoxLayout(this);
     main->setContentsMargins(12,10,12,9);
     main->setSpacing(8);
 
-    auto* heading=new QHBoxLayout;
-    auto* title=new QLabel("ANIMATE  /  SHARED MACHINE",this);
+    auto* heading=new QFormLayout;
+    auto* title=new QLabel("Animation properties",this);
     title->setObjectName("ContextTitle");
-    heading->addWidget(title);
-    heading->addWidget(new QLabel("Machine",this));
+    heading->addRow(title);
     machine_=new QComboBox(this);
     machine_->setObjectName("AnimationMachine");
     machine_->addItems(VisualTemplates::machines());
-    heading->addWidget(machine_,2);
-    heading->addWidget(new QLabel("Component",this));
+    heading->addRow("Machine",machine_);
     component_=new QComboBox(this);
     component_->setObjectName("AnimationComponent");
-    component_->setMinimumWidth(140);
-    heading->addWidget(component_,2);
+    component_->setMinimumWidth(110);
+    heading->addRow("Component",component_);
     auto* exportPack=new QPushButton("Export animation pack...",this);
     exportPack->setObjectName("AnimationExportPack");
     connect(exportPack,&QPushButton::clicked,this,&AnimationWorkspace::exportAnimationPack);
-    heading->addWidget(exportPack);
-    heading->addStretch();
+    heading->addRow(exportPack);
     main->addLayout(heading);
-    auto* binding=new QHBoxLayout;
+    auto* binding=new QVBoxLayout;
+    auto* bindActions=new QHBoxLayout;
     selectedPartStatus_=new StableLabel("Select a model cuboid in the Outliner to assign it to a joint.",this);
     selectedPartStatus_->setObjectName("AnimationSelectedModelPart");
-    binding->addWidget(selectedPartStatus_,1);
+    binding->addWidget(selectedPartStatus_);
     bindPartButton_=new QPushButton("Bind selected cuboid to joint",this);
     bindPartButton_->setObjectName("AnimationBindPart");
-    binding->addWidget(bindPartButton_);
+    bindActions->addWidget(bindPartButton_);
     unbindPartButton_=new QPushButton("Unbind",this);
     unbindPartButton_->setObjectName("AnimationUnbindPart");
-    binding->addWidget(unbindPartButton_);
+    bindActions->addWidget(unbindPartButton_);
+    binding->addLayout(bindActions);
     bindPartButton_->setEnabled(false);
     unbindPartButton_->setEnabled(false);
     main->addLayout(binding);
 
-    auto* columns=new QHBoxLayout;
+    auto* columns=new QVBoxLayout;
     columns->setSpacing(12);
 
-    auto* preview=new QGroupBox("MECHANICAL PREVIEW  /  EDITOR ONLY",this);
+    auto* preview=new QGroupBox("Mechanical preview (editor only)",this);
     auto* pl=new QVBoxLayout(preview);
     auto* angles=new QHBoxLayout;
     previewSource_=new QComboBox(preview);
@@ -106,7 +108,7 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     angles->addWidget(previewAngle_,1);
     play_=new QPushButton("Play",preview);
     play_->setObjectName("AnimationPlay");
-    heading->addWidget(play_);
+
     pl->addLayout(angles);
     auto* playback=new QHBoxLayout;
     playback->addWidget(new QLabel("Preview speed",preview));
@@ -128,43 +130,40 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     wearStage_->setObjectName("AnimationWearStage");
     states->addWidget(wearStage_);
     states->addStretch();
-    main->addLayout(states);
-    columns->addWidget(preview,1);
+    pl->addStretch(1);
 
-    auto* motion=new QGroupBox("ROTATION  /  LOCAL JOINT",this);
+    auto* motion=new QGroupBox("Rotation / local joint",this);
     auto* ml=new QVBoxLayout(motion);
-    auto* movement=new QHBoxLayout;
+    auto* movement=new QFormLayout;
     track_=new QComboBox(motion);track_->setObjectName("AnimationRotationTrack");
-    track_->setMinimumWidth(105);movement->addWidget(track_,2);
+    track_->setMinimumWidth(105);movement->addRow("Track",track_);
     driver_=new QComboBox(motion);driver_->setObjectName("AnimationRotationInput");
     driver_->setToolTip("Scene input alias bound to an actual Java mechanical source");
-    movement->addWidget(driver_,1);
+    movement->addRow("Input",driver_);
     axis_=new QComboBox(motion);axis_->setObjectName("AnimationRotationAxis");
     axis_->addItems({"x","-x","y","-y","z","-z"});
-    movement->addWidget(axis_);
+    movement->addRow("Axis",axis_);
     ml->addLayout(movement);
-    auto* amounts=new QHBoxLayout;
-    amounts->addWidget(new QLabel("Ratio",motion));
+    auto* amounts=new QFormLayout;
     scale_=spin(motion,-128,128,.25,3);
     scale_->setObjectName("AnimationRotationScale");
-    scale_->setValue(1);amounts->addWidget(scale_);
-    amounts->addWidget(new QLabel("Phase",motion));
+    scale_->setValue(1);amounts->addRow("Ratio",scale_);
     phase_=spin(motion,-3600,3600,15,2);
     phase_->setObjectName("AnimationRotationPhase");
     phase_->setSuffix(" deg");
-    amounts->addWidget(phase_);
+    amounts->addRow("Phase",phase_);
     when_=new QComboBox(motion);
     when_->setObjectName("AnimationRotationCondition");
     when_->addItems({"always","running","stopped","overloaded","worn"});
-    amounts->addWidget(when_);
+    amounts->addRow("Condition",when_);
     ml->addLayout(amounts);
     auto* applyRotation=new QPushButton("Add / update rotation",motion);
     applyRotation->setObjectName("AnimationApplyRotation");
     applyRotation->setMinimumHeight(29);
     ml->addWidget(applyRotation);
-    columns->addWidget(motion,1);
+    columns->addWidget(motion);
 
-    auto* pivotBox=new QGroupBox("PIVOT  /  CONTROLLER BLOCK UNITS",this);
+    auto* pivotBox=new QGroupBox("Pivot (controller block units)",this);
     auto* pivotLayout=new QVBoxLayout(pivotBox);
     auto* pivots=new QHBoxLayout;
     for(int i=0;i<3;i++){
@@ -185,13 +184,14 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     auto* pivotButtons=new QHBoxLayout;
     pivotButtons->setSpacing(6);
     pivotButtons->addWidget(savePivot);
-    heading->addWidget(frame);
+
     pivotLayout->addLayout(pivotButtons);
     pivotFromPart_->setMinimumHeight(29);
     savePivot->setMinimumHeight(29);
     frame->setMinimumHeight(29);
-    columns->addWidget(pivotBox,1);
-    auto* tabs=new QTabWidget(this);tabs->setObjectName("AnimationEditingTabs");
+    columns->addWidget(pivotBox);
+    columns->addStretch(1);
+    auto* tabs=new QTabWidget(this);tabs->setObjectName("AnimationEditingTabs");tabs->setUsesScrollButtons(true);
     auto* mechanical=new QWidget(tabs);
     columns->setSizeConstraint(QLayout::SetMinimumSize);mechanical->setLayout(columns);
     auto* mechanicalScroll=new QScrollArea(tabs);mechanicalScroll->setWidgetResizable(true);
@@ -203,20 +203,28 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     scroll->setFrameShape(QFrame::NoFrame);scroll->setWidget(itemEditor_);
     scroll->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
     tabs->addTab(scroll,"Items / processing keys");
-    for(QWidget* widget:{static_cast<QWidget*>(selectedPartStatus_),static_cast<QWidget*>(bindPartButton_),
-                         static_cast<QWidget*>(unbindPartButton_),itemEditor_->transportWidget()}){
-        auto policy=widget->sizePolicy();policy.setRetainSizeWhenHidden(true);widget->setSizePolicy(policy);
-    }
-    connect(tabs,&QTabWidget::currentChanged,this,[this](int index){
-        // Hide controls from the other tab without changing reserved layout space.
-        selectedPartStatus_->setVisible(index==0);
-        bindPartButton_->setVisible(index==0);unbindPartButton_->setVisible(index==0);
-        itemEditor_->transportWidget()->setVisible(index==1);
-    });
+    // Both bottom pages occupy the same space so switching editing modes
+    // does not change the viewport camera or inspector dimensions.
+    timeline_=new QWidget(this);
+    timeline_->setObjectName("AnimationTimeline");
+    timeline_->setMinimumHeight(265);
+    timeline_->setMaximumHeight(430);
+    auto* timelineLayout=new QVBoxLayout(timeline_);
+    timelineLayout->setContentsMargins(8,4,8,4);timelineLayout->setSpacing(4);
+    auto* timeline=new QStackedWidget(timeline_);
+    timelineLayout->addWidget(timeline,1);
+    states->insertWidget(0,play_);
+    states->addWidget(frame);
+    timelineLayout->addLayout(states);
+    timeline->addWidget(preview);
+    auto* progressPage=new QWidget(timeline);
+    auto* progressLayout=new QVBoxLayout(progressPage);
+    progressLayout->setContentsMargins(8,3,8,3);progressLayout->setSpacing(3);
+    progressLayout->addWidget(itemEditor_->transportWidget());
+    progressLayout->addWidget(itemEditor_->keysWidget(),1);
+    timeline->addWidget(progressPage);
+    connect(tabs,&QTabWidget::currentChanged,timeline,&QStackedWidget::setCurrentIndex);
     main->addWidget(tabs,1);
-    // Keep the normalized playhead accessible even on a short display.
-    main->addWidget(itemEditor_->transportWidget());
-    itemEditor_->transportWidget()->hide();
     connect(itemEditor_,&ItemProgressEditor::documentEdited,this,
         [this](const QJsonObject& m,const QJsonObject& s){saveChanges(m,s,"Item/progress animation");});
     connect(itemEditor_,&ItemProgressEditor::componentCreated,this,&AnimationWorkspace::selectComponent);
@@ -225,21 +233,20 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
         else inspectPose();
     });
 
-    auto* assetsRow=new QHBoxLayout;
+    auto* assetsRow=new QGridLayout;
     auto* selectMod=new QPushButton("Choose mod JAR...",this);
     selectMod->setObjectName("AnimationChooseJar");
-    assetsRow->addWidget(selectMod);
+    assetsRow->addWidget(selectMod,0,0);
     auto* selectFolder=new QPushButton("Assets folder...",this);
-    assetsRow->addWidget(selectFolder);
+    assetsRow->addWidget(selectFolder,0,1);
     auto* selectVanilla=new QPushButton("Minecraft textures...",this);
-    assetsRow->addWidget(selectVanilla);
+    assetsRow->addWidget(selectVanilla,1,0);
     auto* reload=new QPushButton("Reload assets",this);
     reload->setObjectName("AnimationReloadAssets");
-    assetsRow->addWidget(reload);
+    assetsRow->addWidget(reload,1,1);
     assetStatus_=new StableLabel("Choose an installed Magneticraft2 JAR once to resolve machine geometry.",this);
     assetStatus_->setObjectName("AnimationAssetStatus");
 
-    assetsRow->addStretch(1);
     main->addLayout(assetsRow);
     main->addWidget(assetStatus_);
     status_=new StableLabel("Select a machine and component to configure a rotation.",this);
@@ -249,7 +256,7 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
 
     for(auto* combo:findChildren<QComboBox*>()){
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        combo->setMinimumContentsLength(12);
+        combo->setMinimumContentsLength(8);
         combo->setMinimumHeight(30);
     }
     play_->setMinimumWidth(play_->fontMetrics().horizontalAdvance("Pause")+24);
@@ -307,7 +314,7 @@ AnimationWorkspace::AnimationWorkspace(Viewport* viewport,QWidget* parent)
     connect(selectFolder,&QPushButton::clicked,this,&AnimationWorkspace::chooseAssetFolder);
     connect(selectVanilla,&QPushButton::clicked,this,&AnimationWorkspace::chooseVanillaJar);
     connect(reload,&QPushButton::clicked,this,[this](){refreshAssets(true);});
-    setEnabled(false);
+    setEnabled(false);timeline_->setEnabled(false);
 }
 
 QString AnimationWorkspace::detectMachine(const QString& title) const{
@@ -373,6 +380,7 @@ void AnimationWorkspace::setProject(const Project& p,const QJsonObject& saved){
         QFileInfo::exists(globalFolder)?globalFolder:QString();
     vanillaPath_=settings.value("animation/minecraft-jar").toString();
     setEnabled(kind_==ProjectKind::Multiblock && !runtimeLocked_);
+    timeline_->setEnabled(isEnabled());
     viewport_->setRigVisible(active_ && kind_==ProjectKind::Multiblock && !runtimeLocked_);
     itemEditor_->resetPreview(machine);
     refreshComponents();refreshInputs();
