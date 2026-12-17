@@ -213,7 +213,7 @@ void MainWindow::buildUI(){
     palette->setMinimumHeight(140);palette->setMaximumHeight(240);
     layerLayout->addWidget(palette);
     connect(palette,&QListWidget::currentRowChanged,role_,&QComboBox::setCurrentIndex);
-    connect(role_,QOverload<int>::of(&QComboBox::currentIndexChanged),palette,&QListWidget::setCurrentRow);
+    connect(role_,QOverload<int>::of(&QComboBox::currentIndexChanged),palette,QOverload<int>::of(&QListWidget::setCurrentRow));
     splitter->addWidget(layerContainer_);
     animationPanel_=new AnimationWorkspace(viewport_,splitter);
     splitter->addWidget(animationPanel_);
