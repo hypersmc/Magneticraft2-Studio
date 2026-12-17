@@ -1,6 +1,8 @@
 #include "ui/Viewport.hpp"
 #include "ui/UvEditor.hpp"
 #include <QApplication>
+#include <QWheelEvent>
+#include <QLineF>
 #include <QImage>
 #include <QBuffer>
 #include <QColor>
@@ -9,6 +11,7 @@
 #include <QtTest/QTest>
 #include <cassert>
 #include <iostream>
+#include <cmath>
 
 int main(int argc,char** argv) {
     QSurfaceFormat format;format.setVersion(3,3);
@@ -60,6 +63,65 @@ int main(int argc,char** argv) {
     const QImage textured=viewport.grabFramebuffer();
     if(textured.isNull())return 10;
     if(argc>1 && !textured.save(QString::fromLocal8Bit(argv[1])))return 11;
+    // Build navigation: frame active layer, orbit follows the drag, screen
+    // panning is exact even in fixed views, and cursor zoom keeps its anchor.
+    studio::BuildOptions buildOptions;
+    buildOptions.showFormed=false;buildOptions.showConstruction=true;buildOptions.layer=0;
+    viewport.setScene(project,buildOptions);viewport.setCameraPreset(0);viewport.resetCamera();
+    QTest::qWait(100);
+    const studio::Vec3 centerOfLayer{3,.5,3};
+    const QPointF screenCenter(viewport.width()*.5,viewport.height()*.5);
+    auto closePoint=[](QPointF a,QPointF b,double tolerance=1.5){return QLineF(a,b).length()<tolerance;};
+    if(!closePoint(viewport.projectPoint(centerOfLayer),screenCenter)){
+        std::cerr<<"Build frame is not centered on active layer\n";return 12;
+    }
+    const studio::Vec3 frontOfTarget{3+2*std::sin(.7),.5,3+2*std::cos(.7)};
+    const QPointF initial=viewport.projectPoint(frontOfTarget);
+    const QPoint start=screenCenter.toPoint(),finish=start+QPoint(55,0);
+    QTest::mousePress(&viewport,Qt::LeftButton,Qt::NoModifier,start);
+    QTest::mouseMove(&viewport,finish,25);
+    QTest::mouseRelease(&viewport,Qt::LeftButton,Qt::NoModifier,finish);
+    QTest::qWait(80);
+    if(viewport.projectPoint(frontOfTarget).x()<=initial.x()||
+       !closePoint(viewport.projectPoint(centerOfLayer),screenCenter)){
+        std::cerr<<"Orbit does not follow horizontal drag or keep its target\n";return 13;
+    }
+    for(int preset=0;preset<4;++preset){
+        viewport.setCameraPreset(preset);viewport.resetCamera();QTest::qWait(60);
+        const QPointF before=viewport.projectPoint(centerOfLayer);
+        const QPoint move(72+preset*3,46+preset*2);
+        QTest::mouseMove(&viewport,start,10);
+        QTest::mousePress(&viewport,Qt::RightButton,Qt::NoModifier,start);
+        QTest::mouseMove(&viewport,start+move,25);
+        QTest::mouseRelease(&viewport,Qt::RightButton,Qt::NoModifier,start+move);
+        QTest::qWait(70);
+        if(!closePoint(viewport.projectPoint(centerOfLayer),before+QPointF(move))){
+            std::cerr<<"Pan failed to follow screen axes in preset "<<preset<<"\n";return 14;
+        }
+    }
+    viewport.setCameraPreset(1);viewport.resetCamera();QTest::qWait(70);
+    const studio::Vec3 anchor{4,.5,4};
+    const QPointF cursor=viewport.projectPoint(anchor);
+    const QPointF beforeZoom=viewport.projectPoint(centerOfLayer);
+    QWheelEvent wheel(cursor,viewport.mapToGlobal(cursor.toPoint()),QPoint(),QPoint(0,120),
+                      Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+    QApplication::sendEvent(&viewport,&wheel);QTest::qWait(70);
+    if(!closePoint(viewport.projectPoint(anchor),cursor)||
+       QLineF(viewport.projectPoint(centerOfLayer),cursor).length()<=QLineF(beforeZoom,cursor).length()){
+        std::cerr<<"Cursor-anchored zoom failed\n";return 15;
+    }
+    // A left drag in a fixed view must pan without snapping back to perspective.
+    const QPointF beforeFixed=viewport.projectPoint(anchor);
+    QSignalSpy presetChanges(&viewport,&studio::Viewport::cameraPresetChanged);
+    QTest::mousePress(&viewport,Qt::LeftButton,Qt::NoModifier,start);
+    QTest::mouseMove(&viewport,start+QPoint(30,25),25);
+    QTest::mouseRelease(&viewport,Qt::LeftButton,Qt::NoModifier,start+QPoint(30,25));
+    QTest::qWait(70);
+    if(presetChanges.count()!=0||!closePoint(viewport.projectPoint(anchor),beforeFixed+QPointF(30,25))){
+        std::cerr<<"Fixed view unexpectedly rotated instead of panning\n";return 16;
+    }
+    if(begin.count()!=1||end.count()!=1){std::cerr<<"Camera navigation started a geometry edit\n";return 17;}
+    std::cout<<"Build orbit, camera-plane pan, all fixed views and cursor zoom: OK\n";
     viewport.close();
     // Dragging inside the UV selection modifies tile coordinates at pixel precision.
     studio::UvEditor uv;

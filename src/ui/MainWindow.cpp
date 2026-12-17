@@ -320,7 +320,7 @@ void MainWindow::buildUI(){
     statusMetrics_=new QLabel(this);
     statusMetrics_->setObjectName("ProjectContext");
     statusBar()->addPermanentWidget(statusMetrics_);
-    statusBar()->showMessage("Ready  ·  Orbit: left drag empty space  ·  Pan: middle drag  ·  Zoom: wheel",6000);
+    statusBar()->showMessage("Ready  ·  Orbit: left drag empty space  ·  Pan: right / middle drag  ·  Zoom: wheel at cursor",6000);
 
     connect(role_,&QComboBox::currentTextChanged,layers_,&LayerCanvas::setRole);
     connect(layerSpinner_,QOverload<int>::of(&QSpinBox::valueChanged),this,[this](int n){
@@ -856,7 +856,6 @@ void MainWindow::createMenus(){
         uvWorkspace_=false;animateWorkspace_=false;mode_->setCurrentIndex(1);
         if(auto* p=findChild<QDockWidget*>("PropertiesDock"))p->raise();
         switchWorkspace();
-        QTimer::singleShot(0,viewport_,&Viewport::resetCamera);
     });
     connect(workspaceUV_,&QToolButton::clicked,this,[this](){
         uvWorkspace_=true;animateWorkspace_=false;mode_->setCurrentIndex(1);
@@ -865,7 +864,6 @@ void MainWindow::createMenus(){
         if(select>=0)tool_->setCurrentIndex(select);
         if(textureDock_)textureDock_->raise();
         switchWorkspace();
-        QTimer::singleShot(0,viewport_,&Viewport::resetCamera);
     });
     connect(workspaceAnimate_,&QToolButton::clicked,this,[this](){
         if(project_.kind==ProjectKind::JavaBlock)return;

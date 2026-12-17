@@ -52,6 +52,7 @@ public:
     void setCameraPreset(int preset); // 0 perspective, 1 top, 2 front, 3 right
     bool rendererReady() const { return glReady_; }
     QPointF gizmoCenterOnScreen() const;
+    QPointF projectPoint(Vec3 worldPoint) const; // Current view projection, also used by gizmos.
 signals:
     void partSelected(int index);
     void beginEdit();
@@ -79,8 +80,10 @@ private:
     void rebuildAsync();
     void pollResults();
     void updateCameraMatrices();
+    double worldUnitsPerPixel(double distance) const;
+    void panCamera(QPointF pixels);
     int pickPart(const QPoint& at) const;
-    QPointF projectPoint(Vec3 pos) const;
+
     void uploadBuffers();
     void uploadRigBuffers();
     QOpenGLTexture* getTexture(const std::string& id,const std::string& material);
@@ -128,6 +131,10 @@ private:
     QMatrix4x4 view_;
     QMatrix4x4 projection_;
     QPoint lastMouse_;
+    QPoint gestureStart_;
+    Qt::MouseButton gestureButton_=Qt::NoButton;
+    bool cameraMoved_=false;
+    bool deselectOnClick_=false;
     bool orbiting_=false;
     bool panning_=false;
     bool transforming_=false;

@@ -175,7 +175,9 @@ void Viewport::setCameraPreset(int preset){
 
 void Viewport::resetCamera(){
     const auto& d=document_.dimensions;
-    target_={d[0]*0.5f,d[1]*0.5f,d[2]*0.5f};
+    const double centerY=options_.showConstruction&&!options_.showFormed&&options_.layer>=0
+        ?double(options_.layer)+0.5:double(d[1])*0.5;
+    target_={d[0]*0.5f,float(centerY),d[2]*0.5f};
     const double diagonal=std::sqrt(double(d[0]*d[0]+d[1]*d[1]+d[2]*d[2]));
     const double aspect=std::max(0.2,double(std::max(1,width()))/std::max(1,height()));
     const double spread=cameraPreset_==0 ? std::tan(46.0*3.14159265358979323846/360.0) : 0.55;
@@ -273,18 +275,20 @@ void Viewport::resizeEvent(QResizeEvent* event){
 void Viewport::updateHud(){
     if(!hud_||!help_)return;
     const bool visible=options_.showFormed;
-    hud_->setVisible(visible);help_->setVisible(visible);
+    hud_->setVisible(visible);help_->setVisible(visible||options_.showConstruction);
     if(overlay_)overlay_->setVisible(visible && !rigVisible_);
     const QString tool=activeTool_=='b'?"DRAW CUBE":activeTool_=='v'?"SELECT":activeTool_=='w'?"MOVE":activeTool_=='e'?"ROTATE":"RESIZE";
     const QString camera=cameraPreset_==1?"TOP":cameraPreset_==2?"FRONT":cameraPreset_==3?"RIGHT":"PERSPECTIVE";
     hud_->setText(QString("%5  /  %1    ·    %2    ·    SNAP %3    ·    Y %4")
         .arg(tool,camera,QString::number(gridStep_,'g',3),QString::number(workPlane_,'f',2),rigVisible_?"ANIMATE":"MODEL"));
     hud_->adjustSize();
-    help_->setText(rigVisible_
+    help_->setText(!options_.showFormed
+        ? "Left drag: orbit (pan in fixed views)   ·   Right / middle drag: pan   ·   Scroll: zoom at cursor"
+        : rigVisible_
         ? "ANIMATE: select component / edit mechanical motion or item-progress keys / Frame rig fits the preview"
         : activeTool_=='b'
-            ? "Click-drag grid: draw cuboid   ·   Scroll: zoom   ·   Right-drag: pan"
-            : "Click: select   ·   RGB: axis   ·   Color squares: plane   ·   White center: free/uniform   ·   Scroll: zoom");
+            ? "Draw: left drag   ·   Alt + left drag: orbit   ·   Right / middle drag: pan   ·   Scroll: zoom"
+            : "Click: select   ·   RGB: axis   ·   Alt + left drag: orbit   ·   Right / middle drag: pan   ·   Scroll: zoom");
 }
 
 void Viewport::updateCameraMatrices(){
@@ -501,8 +505,33 @@ void Viewport::paintGL(){
     // Child QWidget composites with the rest of the native desktop UI.
     if(overlay_&&options_.showFormed)overlay_->update();
 }
+double Viewport::worldUnitsPerPixel(double distance) const{
+    const double halfHeight=cameraPreset_==0?distance*std::tan(46.0*3.14159265358979323846/360.0):distance*0.55;
+    return 2.0*halfHeight/std::max(1,height());
+}
+void Viewport::panCamera(QPointF pixels){
+    updateCameraMatrices();
+    const QVector3D right(view_(0,0),view_(0,1),view_(0,2));
+    const QVector3D up(view_(1,0),view_(1,1),view_(1,2));
+    const float units=float(worldUnitsPerPixel(distance_));
+    target_-=right*float(pixels.x()*units);
+    target_+=up*float(pixels.y()*units);
+    update();
+}
 void Viewport::wheelEvent(QWheelEvent* e){
-    distance_=std::clamp(distance_*std::exp(-e->angleDelta().y()*0.001),1.2,1800.0);
+    if(drawing_||transforming_){e->accept();return;}
+    const double amount=e->pixelDelta().y()!=0?e->pixelDelta().y()*0.0025:e->angleDelta().y()*0.001;
+    if(amount==0){e->ignore();return;}
+    updateCameraMatrices();
+    const double next=std::clamp(distance_*std::exp(-amount),0.15,1800.0);
+    // Keep the point on the orbit-target plane beneath the cursor stationary.
+    // Zoom does not select or move geometry, even in a fixed orthographic view.
+    const double scale=worldUnitsPerPixel(distance_)-worldUnitsPerPixel(next);
+    const QPointF offset=e->position()-QPointF(width()*0.5,height()*0.5);
+    const QVector3D right(view_(0,0),view_(0,1),view_(0,2));
+    const QVector3D up(view_(1,0),view_(1,1),view_(1,2));
+    target_+=right*float(offset.x()*scale)-up*float(offset.y()*scale);
+    distance_=next;
     update();e->accept();
 }
 static bool rayIntersect(QVector3D origin,QVector3D direction,Bounds b,float& t){
@@ -745,11 +774,25 @@ void Viewport::drawModelOverlay(QPainter& painter){
     else painter.drawRect(QRectF(center-QPointF(7,7),QSizeF(14,14)));
 }
 void Viewport::mousePressEvent(QMouseEvent* event){
+    if(gestureButton_!=Qt::NoButton){
+        // Ignore a second held button, but recover if a release was lost while
+        // the application was unfocused.
+        if(event->button()!=gestureButton_&&(event->buttons()&gestureButton_))return;
+        if(transforming_)emit endEdit();
+        gestureButton_=Qt::NoButton;hasDrawPreview_=false;dragHandle_=0;dragHasAnchor_=false;
+    }
+    if(event->button()!=Qt::LeftButton&&event->button()!=Qt::MiddleButton&&event->button()!=Qt::RightButton)return;
     setFocus(Qt::MouseFocusReason);
-    lastMouse_=event->pos();
+    gestureButton_=event->button();
+    lastMouse_=gestureStart_=event->pos();
+    cameraMoved_=deselectOnClick_=false;
     orbiting_=panning_=transforming_=drawing_=selecting_=false;
-    if(event->button()==Qt::MiddleButton || event->button()==Qt::RightButton){panning_=true;return;}
-    if(event->button()!=Qt::LeftButton)return;
+    if(event->button()==Qt::MiddleButton||event->button()==Qt::RightButton){panning_=true;return;}
+    if(event->modifiers()&Qt::AltModifier){
+        // Explicit camera navigation bypasses both selection and draw/gizmo tools.
+        if(cameraPreset_==0)orbiting_=true;else panning_=true;
+        return;
+    }
     updateCameraMatrices();
     if(options_.showFormed){
         if(activeTool_=='b'){
@@ -776,12 +819,12 @@ void Viewport::mousePressEvent(QMouseEvent* event){
             selecting_=true;
             return;
         }
-        emit partSelected(-1);
+        deselectOnClick_=true;
     }
-    orbiting_=true;
+    if(cameraPreset_==0)orbiting_=true;else panning_=true;
 }
 void Viewport::mouseMoveEvent(QMouseEvent* event){
-    const QPoint delta=event->pos()-lastMouse_;
+    QPoint delta=event->pos()-lastMouse_;
     lastMouse_=event->pos();
     if(drawing_){
         updateCameraMatrices();
@@ -789,16 +832,21 @@ void Viewport::mouseMoveEvent(QMouseEvent* event){
         if(workPlaneAt(event->pos(),point)){drawEnd_=point;hasDrawPreview_=true;update();}
         return;
     }
-    if(orbiting_) {
-        if(cameraPreset_!=0){cameraPreset_=0;emit cameraPresetChanged(0);}
-        yaw_+=delta.x()*0.008;pitch_=std::clamp(pitch_+delta.y()*0.008,-1.40,1.40);
-        update();return;
-    }
-    if(panning_){
-        const float speed=float(distance_*0.0018);
-        const QVector3D right(float(std::cos(yaw_)),0,float(-std::sin(yaw_)));
-        target_-=right*(delta.x()*speed);target_+=QVector3D(0,1,0)*(delta.y()*speed);
-        update();return;
+    if(orbiting_||panning_){
+        // A click on empty space deselects; a drag keeps the current selection.
+        if(!cameraMoved_){
+            const auto travel=event->pos()-gestureStart_;
+            if(travel.manhattanLength()<3)return;
+            cameraMoved_=true;delta=travel;
+        }
+        if(panning_)panCamera(delta);
+        else{
+            const double radiansPerPixel=2.0*3.14159265358979323846/std::max(1,height());
+            yaw_=std::remainder(yaw_-delta.x()*radiansPerPixel,2.0*3.14159265358979323846);
+            pitch_=std::clamp(pitch_+delta.y()*radiansPerPixel,-1.553343,1.553343);
+            update();
+        }
+        return;
     }
     if(!transforming_||options_.selectedPart<0||options_.selectedPart>=int(document_.parts.size()))return;
     updateCameraMatrices();
@@ -854,6 +902,9 @@ void Viewport::mouseMoveEvent(QMouseEvent* event){
 
 }
 void Viewport::mouseReleaseEvent(QMouseEvent* event){
+    if(event->button()!=gestureButton_)return;
+    if(deselectOnClick_&&!cameraMoved_)emit partSelected(-1);
+    gestureButton_=Qt::NoButton;cameraMoved_=deselectOnClick_=false;
     if(drawing_ && hasDrawPreview_ && event->button()==Qt::LeftButton){
         emit boxDrawn(drawStart_.x,drawStart_.z,drawEnd_.x,drawEnd_.z);
     }
