@@ -149,6 +149,9 @@ private:
     AnimationWorkspace* animationPanel_=nullptr;
     LayerCanvas* layers_=nullptr;
     QWidget* layerContainer_=nullptr;
+    QWidget* inspectorPart_=nullptr;
+    QWidget* inspectorTransform_=nullptr;
+    QLabel* inspectorEmpty_=nullptr;
     QToolBar* modelToolbar_=nullptr;
     QTreeWidget* tree_=nullptr;
     QComboBox* role_=nullptr;

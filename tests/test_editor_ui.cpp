@@ -21,6 +21,8 @@
 #include <QLineEdit>
 #include <QTreeWidget>
 #include <QDockWidget>
+#include <QSplitter>
+#include <QListWidget>
 #include <QTest>
 #include <QTimer>
 #include <QMessageBox>
@@ -58,6 +60,12 @@ int main(int argc,char** argv){
     auto* resume=home->findChild<QPushButton*>("ResumeProjectFromHome");
     if(!resume||resume->isVisible()){qCritical("No project should be resumable at startup");return 34;}
     if(!newJava||!example||!washer||!sifter){qCritical("Start page project and examples missing");return 11;}
+    auto* recent=home->findChild<QListWidget*>("RecentProjectsList");
+    auto* open=home->findChild<QPushButton*>("OpenProjectFromHome");
+    if(!recent||!open||!recent->isVisible()||!open->isVisible()||
+       recent->width()>1050||recent->mapTo(&editor,QPoint(0,recent->height())).y()>editor.height()){
+        qCritical("Project launcher must show Open and Recent without scrolling on a desktop");return 40;
+    }
     qInfo("UX CHECKPOINT: new Java block");
     newJava->click();QTest::qWait(250);
     if(editor.isAtHome()||editor.projectKind()!=ProjectKind::JavaBlock){
@@ -86,7 +94,20 @@ int main(int argc,char** argv){
     build->click();QTest::qWait(150);
     if(model->mapToGlobal(QPoint(0,0))!=headerPosition){qCritical("Global header moved in Build");return 36;}
     if(rail->isVisible() || !build->isChecked()){qCritical("Build workspace layout did not activate");return 4;}
+    auto* snap=editor.findChild<QComboBox*>("SnapSelect");
+    auto* camera=editor.findChild<QComboBox*>("CameraPreset");
+    auto* layers=editor.findChild<QSplitter*>("MainViewportSplitter");
+    auto* partDock=editor.findChild<QDockWidget*>("PartsDock");
+    auto* propertyDock=editor.findChild<QDockWidget*>("PropertiesDock");
+    if(!snap||!camera||!layers||!partDock||!propertyDock||
+       snap->isVisible()||!camera->isVisible()||partDock->isVisible()||propertyDock->isVisible()||
+       layers->orientation()!=Qt::Horizontal){
+        qCritical("Build must expose the layer editor rather than disabled modeling controls");return 41;
+    }
     model->click();QTest::qWait(150);
+    if(!snap->isVisible()||!partDock->isVisible()||layers->orientation()!=Qt::Vertical){
+        qCritical("Model context was not restored after Build");return 42;
+    }
     if(model->mapToGlobal(QPoint(0,0))!=headerPosition){qCritical("Global header moved in Model");return 37;}
     if(!rail->isVisible() || !model->isChecked()){qCritical("Model workspace tool rail missing");return 5;}
     search->setText("drum");QTest::qWait(30);

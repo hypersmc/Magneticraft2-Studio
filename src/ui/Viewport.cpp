@@ -56,12 +56,12 @@ Viewport::Viewport(QWidget* parent):QOpenGLWidget(parent),mailbox_(std::make_sha
     hud_=new QLabel(this);
     hud_->setObjectName("ModelHud");
     hud_->setAttribute(Qt::WA_TransparentForMouseEvents);
-    hud_->setStyleSheet("QLabel { background: rgba(20,32,43,220); color: #f1c68f; padding: 8px 12px; border-radius: 4px; font-weight: 600; }");
+    hud_->setStyleSheet("QLabel { background: transparent; color: #c4c9cf; padding: 4px 8px; }");
     hud_->setFixedHeight(35);
     help_=new QLabel(this);
     help_->setObjectName("ModelHelp");
     help_->setAttribute(Qt::WA_TransparentForMouseEvents);
-    help_->setStyleSheet("QLabel { background: rgba(20,32,43,190); color: #b4c7d5; padding: 5px 12px; border-radius: 4px; }");
+    help_->setStyleSheet("QLabel { background: transparent; color: #a4abb3; padding: 4px 8px; }");
     help_->setFixedHeight(29);
     overlay_=new GizmoOverlay(this);
     overlay_->setGeometry(rect());
@@ -407,7 +407,7 @@ QOpenGLTexture* Viewport::getTexture(const std::string& id,const std::string& ma
 void Viewport::paintGL(){
     if(!glReady_) {glClearColor(0.075f,0.11f,0.14f,1);glClear(GL_COLOR_BUFFER_BIT);return;}
     glViewport(0,0,int(width()*devicePixelRatioF()),int(height()*devicePixelRatioF()));
-    glClearColor(0.055f,0.089f,0.118f,1);
+    glClearColor(0.095f,0.105f,0.115f,1);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);glDisable(GL_CULL_FACE);
     updateCameraMatrices();

@@ -31,13 +31,13 @@ QRectF LayerCanvas::gridRect() const {
 }
 void LayerCanvas::paintEvent(QPaintEvent*) {
     QPainter p(this);
-    p.fillRect(rect(),QColor("#111b23"));
+    p.fillRect(rect(),QColor("#181b1d"));
     if(!project_)return;
     p.setRenderHint(QPainter::Antialiasing,false);
     const auto area=gridRect();
     const double side=area.width()/project_->dimensions[0];
-    p.setPen(QPen(QColor("#34434e"),1));
-    p.setBrush(QColor("#1a2934"));
+    p.setPen(QPen(QColor("#3b4146"),1));
+    p.setBrush(QColor("#24282c"));
     p.drawRect(area);
     for(int z=0;z<project_->dimensions[2];z++) for(int x=0;x<project_->dimensions[0];x++) {
         const QRectF cell(area.x()+x*side,area.y()+z*side,side,side);
@@ -48,7 +48,7 @@ void LayerCanvas::paintEvent(QPaintEvent*) {
         }
     }
     if(side>=4) {
-        p.setPen(QColor("#41515a"));
+        p.setPen(QColor("#454b51"));
         for(int x=0;x<=project_->dimensions[0];x++) {
             const double px=area.x()+x*side;
             p.drawLine(QPointF(px,area.y()),QPointF(px,area.bottom()));
@@ -58,7 +58,7 @@ void LayerCanvas::paintEvent(QPaintEvent*) {
             p.drawLine(QPointF(area.x(),py),QPointF(area.right(),py));
         }
     }
-    p.setPen(QColor("#9eb0bf"));
+    p.setPen(QColor("#a4abb3"));
     p.drawText(QRectF(8,4,width()-16,20),Qt::AlignLeft,"LAYER Y="+QString::number(layer_)+"   |   X EAST  /  Z SOUTH");
 }
 void LayerCanvas::paintAt(const QPoint& pt){

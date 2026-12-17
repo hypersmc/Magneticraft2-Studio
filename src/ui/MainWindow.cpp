@@ -102,7 +102,7 @@ MainWindow::MainWindow(QWidget* parent):QMainWindow(parent),project_(makeDemo())
     const QByteArray geometry=pref.value("window/v05/geometry").toByteArray();
     if(!geometry.isEmpty())restoreGeometry(geometry);
     else resize(1600,940);
-    const QByteArray state=pref.value("window/v05/state").toByteArray();
+    const QByteArray state=pref.value("window/v07/state").toByteArray();
     if(!state.isEmpty())restoreState(state);
     else QTimer::singleShot(0,this,[this](){
         auto* left=findChild<QDockWidget*>("PartsDock");
@@ -116,7 +116,8 @@ MainWindow::MainWindow(QWidget* parent):QMainWindow(parent),project_(makeDemo())
 }
 void MainWindow::buildUI(){
     setObjectName("MainWindow");
-    setDockOptions(QMainWindow::AllowNestedDocks|QMainWindow::AllowTabbedDocks|QMainWindow::AnimatedDocks);
+    setDockOptions(QMainWindow::AllowNestedDocks|QMainWindow::AllowTabbedDocks);
+    setDockNestingEnabled(true);
     viewport_=new Viewport(this);
     layers_=new LayerCanvas(this);
 
@@ -125,7 +126,7 @@ void MainWindow::buildUI(){
     auto* rootLayout=new QHBoxLayout(central);
     rootLayout->setContentsMargins(0,0,0,0);rootLayout->setSpacing(0);
     toolRail_=new QWidget(central);
-    toolRail_->setObjectName("ToolRail");toolRail_->setFixedWidth(86);
+    toolRail_->setObjectName("ToolRail");toolRail_->setFixedWidth(78);
     railLayout_=new QVBoxLayout(toolRail_);
     railLayout_->setContentsMargins(3,10,3,8);railLayout_->setSpacing(1);
     auto* railTitle=new QLabel("TOOLS",toolRail_);
@@ -139,7 +140,7 @@ void MainWindow::buildUI(){
     auto* canvasLayout=new QVBoxLayout(canvasShell);
     canvasLayout->setContentsMargins(0,0,0,0);canvasLayout->setSpacing(0);
     auto* sceneHeader=new QFrame(canvasShell);sceneHeader->setObjectName("SceneHeader");
-    auto* sceneRow=new QHBoxLayout(sceneHeader);sceneRow->setContentsMargins(15,8,15,8);sceneRow->setSpacing(9);
+    auto* sceneRow=new QHBoxLayout(sceneHeader);sceneRow->setContentsMargins(10,4,10,4);sceneRow->setSpacing(9);
     sceneTitle_=new QLabel("MODEL CANVAS",sceneHeader);
     sceneTitle_->setObjectName("ContextTitle");sceneRow->addWidget(sceneTitle_);
     sceneInfo_=new StableLabel("",sceneHeader);sceneInfo_->setObjectName("ContextInfo");
@@ -161,14 +162,15 @@ void MainWindow::buildUI(){
     layerLayout->setContentsMargins(0,0,0,0);
     layerLayout->setSpacing(0);
     auto* layerToolbar=new QWidget(layerContainer_);
+    layerToolbar->setObjectName("LayerToolbar");
     auto* layerRow=new QHBoxLayout(layerToolbar);layerRow->setContentsMargins(14,6,14,6);
-    layerRow->addWidget(new QLabel("BUILD LAYER",layerToolbar));
+    layerRow->addWidget(new QLabel("Layer",layerToolbar));
     layerSpinner_=new QSpinBox(layerToolbar);
     layerSpinner_->setObjectName("LayerSpinner");layerSpinner_->setRange(0,project_.dimensions[1]-1);
     layerSpinner_->setMaximumWidth(100);layerRow->addWidget(layerSpinner_);
     layerRow->addSpacing(12);
-    layerRow->addWidget(new QLabel("PLACE",layerToolbar));
-    role_=new QComboBox(layerToolbar);role_->setMinimumWidth(160);
+    layerRow->addWidget(new QLabel("Place",layerToolbar));
+    role_=new QComboBox(layerToolbar);role_->setMinimumWidth(110);
     role_->setObjectName("ConstructionBrush");layerRow->addWidget(role_);
     layerRow->addStretch(1);
     layerLayout->addWidget(layerToolbar);
@@ -254,9 +256,9 @@ void MainWindow::buildUI(){
     rootLayout->addWidget(canvasShell,1);
     setCentralWidget(central);
 
-    auto* objects=new QDockWidget("OUTLINER",this);
+    auto* objects=new QDockWidget("Outliner",this);
     objects->setObjectName("PartsDock");
-    objects->setFeatures(QDockWidget::DockWidgetMovable|QDockWidget::DockWidgetFloatable);
+    objects->setFeatures(QDockWidget::DockWidgetMovable|QDockWidget::DockWidgetFloatable|QDockWidget::DockWidgetClosable);
     auto* hierarchy=new QWidget(objects);
     auto* hierarchyLayout=new QVBoxLayout(hierarchy);
     hierarchyLayout->setContentsMargins(8,10,8,8);hierarchyLayout->setSpacing(8);
@@ -281,7 +283,7 @@ void MainWindow::buildUI(){
     outlinerActions->addWidget(create);outlinerActions->addWidget(clone);outlinerActions->addWidget(remove);
     hierarchyLayout->addLayout(outlinerActions);
     objects->setWidget(hierarchy);addDockWidget(Qt::LeftDockWidgetArea,objects);
-    objects->setMinimumWidth(255);
+    objects->setMinimumWidth(220);
     connect(create,&QPushButton::clicked,this,&MainWindow::addPart);
     connect(clone,&QPushButton::clicked,this,&MainWindow::duplicatePart);
     connect(remove,&QPushButton::clicked,this,&MainWindow::removePart);
@@ -306,12 +308,12 @@ void MainWindow::buildUI(){
         menu.exec(tree_->viewport()->mapToGlobal(point));
     });
 
-    auto* inspector=new QDockWidget("OBJECT PROPERTIES",this);
+    auto* inspector=new QDockWidget("Object properties",this);
     inspector->setObjectName("PropertiesDock");
     QWidget* container=new QWidget(this);
     auto* scroller=new QScrollArea(this);
     scroller->setWidgetResizable(true);scroller->setFrameShape(QFrame::NoFrame);
-    scroller->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+    scroller->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
     scroller->setWidget(container);
     inspector->setWidget(scroller);addDockWidget(Qt::RightDockWidgetArea,inspector);
     inspector->setMinimumWidth(300);
@@ -353,8 +355,11 @@ void MainWindow::buildUI(){
 }
 void MainWindow::createInspector(){
     QWidget* contents=static_cast<QScrollArea*>(findChild<QDockWidget*>("PropertiesDock")->widget())->widget();
-    auto* layout=new QVBoxLayout(contents);layout->setContentsMargins(12,12,12,12);layout->setSpacing(14);
-    auto* appearance=new QGroupBox("PART",contents);
+    auto* layout=new QVBoxLayout(contents);layout->setContentsMargins(12,12,12,12);layout->setSpacing(10);
+    inspectorEmpty_=new QLabel("Select a model part to edit its properties.",contents);
+    inspectorEmpty_->setObjectName("InspectorHelp");inspectorEmpty_->setWordWrap(true);
+    layout->addWidget(inspectorEmpty_);
+    auto* appearance=new QGroupBox("Part",contents);
     auto* form=new QFormLayout(appearance);
     partName_=new QLineEdit(contents);groupName_=new QLineEdit(contents);
     texture_=new QLineEdit(contents);
@@ -366,7 +371,8 @@ void MainWindow::createInspector(){
     form->addRow("Material",material_);form->addRow("Texture ID",texture_);
     form->addRow("Visibility",visible_);
     layout->addWidget(appearance);
-    auto* transform=new QGroupBox("TRANSFORM  /  BLOCK UNITS",contents);
+    inspectorPart_=appearance;
+    auto* transform=new QGroupBox("Transform (blocks)",contents);
     auto* tf=new QGridLayout(transform);
     tf->setSpacing(6);tf->setContentsMargins(10,16,10,9);
     const char* axes[]={"X","Y","Z"};
@@ -390,12 +396,8 @@ void MainWindow::createInspector(){
         }
     }
     layout->addWidget(transform);
-    auto* help=new QLabel("<b>Direct modeling</b><br>"
-        "Draw a beam on the workplane, then use the gizmo to move, rotate or resize it. "
-        "F frames the full machine; Shift+F focuses the selection.<br><br>"
-        "1 block = 16 Minecraft pixels. Imported textures and face UVs remain editable.",contents);
-    help->setWordWrap(true);help->setObjectName("InspectorHelp");
-    layout->addWidget(help);layout->addStretch(1);
+    inspectorTransform_=transform;
+    layout->addStretch(1);
     const auto connectEdit=[this](){
         // Spinboxes use keyboardTracking=false, so user typing a number commits
         // only once rather than generating hundreds of transient undo states.
@@ -414,7 +416,7 @@ void MainWindow::createInspector(){
     }
 }
 void MainWindow::createTextureDock(){
-    textureDock_=new QDockWidget("TEXTURES  /  UV",this);
+    textureDock_=new QDockWidget("Textures / UV",this);
     textureDock_->setObjectName("TextureDock");
     auto* props=findChild<QDockWidget*>("PropertiesDock");
     auto* panel=new QWidget(textureDock_);
@@ -794,6 +796,23 @@ void MainWindow::createMenus(){
     view->addAction("Frame entire structure",QKeySequence("F"),viewport_,&Viewport::resetCamera);
     view->addAction("Frame selected part",QKeySequence("Shift+F"),viewport_,&Viewport::focusSelected);
     view->addSeparator();
+    auto* panels=view->addMenu("Panels");
+    for(const auto* name:{"PartsDock","PropertiesDock","TextureDock"}){
+        if(auto* dock=findChild<QDockWidget*>(name))panels->addAction(dock->toggleViewAction());
+    }
+    auto* lock=view->addAction("Lock panel positions");
+    lock->setCheckable(true);
+    lock->setChecked(QSettings().value("window/v07/lockPanels",false).toBool());
+    const auto setLocked=[this](bool checked){
+        for(auto* dock:findChildren<QDockWidget*>()){
+            if(checked&&dock->isFloating())dock->setFloating(false);
+            dock->setFeatures(checked?QDockWidget::DockWidgetClosable:
+                QDockWidget::DockWidgetClosable|QDockWidget::DockWidgetMovable|QDockWidget::DockWidgetFloatable);
+        }
+        QSettings().setValue("window/v07/lockPanels",checked);
+    };
+    connect(lock,&QAction::toggled,this,setLocked);
+    setLocked(lock->isChecked());
     view->addAction("Reset workspace layout",this,&MainWindow::resetWorkspaceLayout);
     for(auto* menu:{edit,view}){
         for(auto* action:menu->actions()){
@@ -818,7 +837,7 @@ void MainWindow::createMenus(){
     auto* brand=new QLabel("◈  MAGNETICRAFT²",this);
     brand->setObjectName("Brand");header->addWidget(brand);
     auto* identity=new QWidget(this);
-    identity->setFixedWidth(250);
+    identity->setFixedWidth(200);
     auto* identityLayout=new QVBoxLayout(identity);
     identityLayout->setContentsMargins(6,0,10,0);identityLayout->setSpacing(0);
     projectHeading_=new StableLabel("",this);projectHeading_->setObjectName("ProjectHeading");
@@ -840,10 +859,10 @@ void MainWindow::createMenus(){
         button->setProperty("workspaceTab",true);button->setCheckable(true);
         header->addWidget(button);
     }
-    workspaceBuild_->setText("BUILD");workspaceBuild_->setToolTip("Define the blocks players assemble");
-    workspaceModel_->setText("MODEL");workspaceModel_->setToolTip("Edit the formed machine geometry");
-    workspaceUV_->setText("UV / TEXTURE");workspaceUV_->setToolTip("Edit per-face texture mapping");
-    workspaceAnimate_->setText("ANIMATE");
+    workspaceBuild_->setText("Build");workspaceBuild_->setToolTip("Define the blocks players assemble");
+    workspaceModel_->setText("Model");workspaceModel_->setToolTip("Edit the formed machine geometry");
+    workspaceUV_->setText("UV / Texture");workspaceUV_->setToolTip("Edit per-face texture mapping");
+    workspaceAnimate_->setText("Animate");
     workspaceAnimate_->setToolTip("Create and preview machine rotation and pivots using the same model");
     workspaceBuild_->setAccessibleName("Construction workspace");
     workspaceModel_->setAccessibleName("Model workspace");
@@ -911,7 +930,7 @@ void MainWindow::createMenus(){
         button->setText(QString("%1\n%2").arg(QString::fromUtf8(spec.glyph),QString::fromLatin1(spec.label)));
         button->setToolTip(QString("%1  (%2)").arg(spec.label).arg(QChar(spec.shortcut).toUpper()));
         button->setAccessibleName(QString(spec.label)+" tool");
-        button->setFixedHeight(65);
+        button->setFixedHeight(54);
         railLayout_->addWidget(button);
         railButtons_[spec.shortcut]=button;
         connect(button,&QToolButton::clicked,this,[this,spec](){
@@ -922,9 +941,7 @@ void MainWindow::createMenus(){
         });
     }
     railLayout_->addStretch(1);
-    auto* railHint=new QLabel("V B W\nE R",toolRail_);
-    railHint->setAlignment(Qt::AlignCenter);railHint->setObjectName("MicroLabel");
-    railLayout_->addWidget(railHint);
+
 
     // Context controls belong inside the editor canvas, not the global toolbar.
     // Restoring older Qt dock state can no longer merge them into the header.
@@ -933,7 +950,7 @@ void MainWindow::createMenus(){
     static_cast<QVBoxLayout*>(canvasShell->layout())->insertWidget(1,modelToolbar_);
     modelToolbar_->setObjectName("ModelContextBar");
     modelToolbar_->setMovable(false);modelToolbar_->setFloatable(false);
-    modelToolbar_->addWidget(new QLabel("SNAP",this));
+    modelToolbar_->addWidget(new QLabel("Snap",this));
     snap_=new QComboBox(this);snap_->setObjectName("SnapSelect");
     snap_->addItem("1 px   ·   1/16",1.0/16.0);
     snap_->addItem("2 px   ·   1/8",1.0/8.0);
@@ -942,19 +959,21 @@ void MainWindow::createMenus(){
     snap_->addItem("16 px   ·   1 block",1.0);
     modelToolbar_->addWidget(snap_);
     modelToolbar_->addSeparator();
-    modelToolbar_->addWidget(new QLabel("PLANE Y",this));
+    modelToolbar_->addWidget(new QLabel("Plane Y",this));
     workPlane_=coordinateSpin(this);workPlane_->setValue(0);workPlane_->setMaximumWidth(93);
     modelToolbar_->addWidget(workPlane_);
-    modelToolbar_->addWidget(new QLabel("EXTRUDE",this));
+    modelToolbar_->addWidget(new QLabel("Extrude",this));
     drawHeight_=coordinateSpin(this);drawHeight_->setRange(1.0/16.0,128);drawHeight_->setValue(1);
     drawHeight_->setMaximumWidth(93);modelToolbar_->addWidget(drawHeight_);
     modelToolbar_->addSeparator();
-    modelToolbar_->addWidget(new QLabel("VIEW",this));
+    const auto modelActions=modelToolbar_->actions();
+    for(auto* action:modelActions)action->setProperty("modelOnly",true);
+    modelToolbar_->addWidget(new QLabel("View",this));
     viewPreset_=new QComboBox(this);viewPreset_->setObjectName("CameraPreset");
     viewPreset_->addItems({"Perspective","Top","Front","Right"});
     modelToolbar_->addWidget(viewPreset_);
     ghost_=new QCheckBox("Show build guides",this);ghost_->setObjectName("ShowBuildGuides");
-    modelToolbar_->addWidget(ghost_);
+    modelToolbar_->addWidget(ghost_)->setProperty("modelOnly",true);
     connect(mode_,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int){switchWorkspace();});
     connect(ghost_,&QCheckBox::toggled,this,[this](bool){refreshScene();});
     connect(tool_,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this](int){
@@ -1049,6 +1068,8 @@ void MainWindow::refreshPartTree(){
 void MainWindow::refreshInspector(){
     updating_=true;
     const bool enabled=selected_>=0&&selected_<int(project_.parts.size());
+    inspectorEmpty_->setVisible(!enabled);
+    inspectorPart_->setVisible(enabled);inspectorTransform_->setVisible(enabled);
     partName_->setEnabled(enabled);groupName_->setEnabled(enabled);material_->setEnabled(enabled);
     texture_->setEnabled(enabled);
     visible_->setEnabled(enabled);
@@ -1212,12 +1233,22 @@ void MainWindow::switchWorkspace(){
     if(!isModel){uvWorkspace_=false;animateWorkspace_=false;}
     const bool animated=isModel && animateWorkspace_ && project_.kind==ProjectKind::Multiblock;
     layerContainer_->setVisible(!isModel);
+    if(auto* split=findChild<QSplitter*>("MainViewportSplitter")){
+        const auto orientation=isModel?Qt::Vertical:Qt::Horizontal;
+        if(split->orientation()!=orientation){
+            split->setOrientation(orientation);
+            if(!isModel)split->setSizes({650,420,0});
+            else split->setSizes({550,0,350});
+        }
+    }
+    if(auto* parts=findChild<QDockWidget*>("PartsDock"))
+        parts->setVisible(!atHome_&&isModel);
     if(animationPanel_)animationPanel_->setVisible(animated);
     if(toolRail_)toolRail_->setVisible(isModel&&!uvWorkspace_&&!animated);
     if(uvWorkspacePanel_)uvWorkspacePanel_->setVisible(isModel&&uvWorkspace_);
     if(textureDock_)textureDock_->setVisible(!atHome_&&isModel&&!animated);
     if(auto* properties=findChild<QDockWidget*>("PropertiesDock"))
-        properties->setVisible(!atHome_&&!animated);
+        properties->setVisible(!atHome_&&isModel&&!animated);
     if(workspaceBuild_)workspaceBuild_->setEnabled(project_.kind!=ProjectKind::JavaBlock);
     if(ghost_)ghost_->setEnabled(project_.kind!=ProjectKind::JavaBlock);
     const bool modeling=isModel&&!uvWorkspace_&&!animated;
@@ -1229,7 +1260,15 @@ void MainWindow::switchWorkspace(){
     }
     if(drawHeight_)drawHeight_->setEnabled(modeling&&tool_->currentData().toInt()==int('b'));
     if(ghost_)ghost_->setEnabled(isModel&&project_.kind!=ProjectKind::JavaBlock);
-    if(modelToolbar_)modelToolbar_->show();
+    if(modelToolbar_){
+        for(auto* action:modelToolbar_->actions())
+            if(action->property("modelOnly").toBool())action->setVisible(modeling);
+        modelToolbar_->show();
+    }
+    if(!atHome_&&isModel&&!animated){
+        if(uvWorkspace_&&textureDock_)textureDock_->raise();
+        else if(auto* props=findChild<QDockWidget*>("PropertiesDock"))props->raise();
+    }
     if(workspaceAnimate_)workspaceAnimate_->setEnabled(project_.kind!=ProjectKind::JavaBlock);
     if(animationPanel_)animationPanel_->activate(!atHome_&&animated);
     syncWorkspaceChrome();
@@ -1242,9 +1281,9 @@ void MainWindow::syncWorkspaceChrome(){
     if(workspaceModel_)workspaceModel_->setChecked(isModel&&!uvWorkspace_&&!animateWorkspace_);
     if(workspaceUV_)workspaceUV_->setChecked(isModel&&uvWorkspace_);
     if(workspaceAnimate_)workspaceAnimate_->setChecked(isModel&&animateWorkspace_);
-    if(sceneTitle_)sceneTitle_->setText(isModel?(animateWorkspace_?"ANIMATE  /  SHARED 3D VIEW":
-        uvWorkspace_?"UV  /  3D PREVIEW":"FORMED MODEL  /  3D EDITOR"):
-        "CONSTRUCTION  /  BUILD LAYOUT");
+    if(sceneTitle_)sceneTitle_->setText(isModel?(animateWorkspace_?"Animation":
+        uvWorkspace_?"UV and textures":"Model"):
+        "Construction layout");
     if(tool_){
         const char current=char(tool_->currentData().toInt());
         for(const auto& [key,button]:railButtons_)if(button)button->setChecked(key==current);
@@ -1311,7 +1350,8 @@ void MainWindow::resetWorkspaceLayout(){
         if(props)props->raise();
     }
     resizeDocks({findChild<QDockWidget*>("PartsDock"),props},{255,320},Qt::Horizontal);
-    QSettings pref;pref.remove("window/v05/state");
+    switchWorkspace();
+    QSettings pref;pref.remove("window/v07/state");
 }
 void MainWindow::inspectNativeMesh(){
     const auto name=QFileDialog::getOpenFileName(this,"Inspect Magneticraft2 native mesh",{},"JSON model (*.json)");
@@ -1609,6 +1649,7 @@ void MainWindow::activateEditor(bool resuming){
     if(auto* left=findChild<QDockWidget*>("PartsDock"))left->show();
     if(auto* right=findChild<QDockWidget*>("PropertiesDock"))right->show();
     switchWorkspace();
+    if(resuming&&wasHome&&!editorLayoutState_.isEmpty())restoreState(editorLayoutState_);
     if(!resuming&&mode_->currentIndex()==1 && !uvWorkspace_){
         if(auto* p=findChild<QDockWidget*>("PropertiesDock"))p->raise();
     }
@@ -1844,7 +1885,7 @@ void MainWindow::exportDialog(){
 void MainWindow::closeEvent(QCloseEvent* event){
     if(!maybeSave()){event->ignore();return;}
     QSettings pref;
-    pref.setValue("window/v05/geometry",saveGeometry());pref.setValue("window/v05/state",atHome_&&!editorLayoutState_.isEmpty()?editorLayoutState_:saveState());
+    pref.setValue("window/v05/geometry",saveGeometry());pref.setValue("window/v07/state",atHome_&&!editorLayoutState_.isEmpty()?editorLayoutState_:saveState());
     event->accept();
 }
 

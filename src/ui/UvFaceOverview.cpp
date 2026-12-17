@@ -95,7 +95,7 @@ int UvFaceOverview::faceAt(QPointF point) const{
 void UvFaceOverview::paintEvent(QPaintEvent*){
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing,true);
-    p.fillRect(rect(),QColor("#121f29"));
+    p.fillRect(rect(),QColor("#181b1d"));
     p.setPen(QColor("#96adbd"));
     p.drawText(QRectF(9,4,width()-18,21),Qt::AlignLeft|Qt::AlignVCenter,
                "ALL SIX FACES  /  CLICK A FACE TO EDIT");

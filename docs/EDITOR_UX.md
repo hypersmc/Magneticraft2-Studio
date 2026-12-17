@@ -94,3 +94,22 @@ The modeling context toolbar lives inside the canvas on its own row, independent
 ## Camera navigation
 
 Build and Model share camera controls: left-drag empty space or Alt+left-drag to orbit in Perspective; right/middle-drag pans; wheel zooms at the cursor on the camera target plane. Top/Front/Right remain orthographic and left-drag empty space pans. Orbit tracks the direction of the drag; panning uses the actual camera right/up vectors with world-units-per-pixel scaling. Camera drags do not deselect geometry or start edits. Build's explicit Frame centers on the current construction layer; changing workspace no longer resets the view automatically. Model tool handles and draw gestures still take precedence over normal left-drag navigation.
+
+### v0.7 interface cohesion pass
+
+Home is now a bounded desktop project launcher: active document/resume, create or
+open, recent projects, then secondary examples. It does not replace the live
+document; navigating Home retains the document, undo history and editor layout.
+
+The editor uses neutral charcoal surfaces, compact controls and copper only for
+active/primary actions. Build opens a horizontal split between the existing 3D
+preview and editable layer canvas; model docks and modeling-only toolbar actions
+are hidden by default. Model, UV and Animate retain the existing view and tools.
+The inspector shows an explicit empty state if no cuboid is selected.
+
+View > Panels exposes the native Qt dock toggles; docks can be moved, tabbed or
+floated when unlocked. View > Lock panel positions prevents moving/floating, and
+Reset workspace layout restores defaults. Workspace changes choose relevant
+panels automatically; Home/resume restores the current dock layout. The docking
+state preference uses a new v0.7 key to avoid inheriting older layouts. Project
+data and runtime exports are unchanged.
