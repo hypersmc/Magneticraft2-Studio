@@ -1,10 +1,13 @@
 #include "VisualTemplates.hpp"
 #include "VisualContract.hpp"
+#include "core/RuntimeCapabilities.hpp"
 #include <QFile>
 namespace studio {
 QStringList VisualTemplates::machines(){
-    return {"bronze_forge_hammer","bronze_mechanical_lathe","mechanical_sifter","primitive_grinder",
-            "mechanical_ore_washer","bronze_stamp_mill","rotary_ore_classifier"};
+    QStringList supported;
+    for(const auto& machine:defaultRuntimeProfile().machines)
+        if(machine.animationSupported)supported.append(QString::fromStdString(machine.id));
+    return supported;
 }
 bool VisualTemplates::bundled(const QString& machine,QJsonObject& manifest,
                               QJsonObject& scene,QString& error){

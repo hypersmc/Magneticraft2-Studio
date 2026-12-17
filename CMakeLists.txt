@@ -9,6 +9,7 @@ option(STUDIO_BUILD_TESTS "Build unit tests" ON)
 
 add_library(studio_core STATIC
     src/core/Project.hpp src/core/Project.cpp
+    src/core/RuntimeCapabilities.hpp src/core/RuntimeCapabilities.cpp
     src/core/Geometry.hpp src/core/Geometry.cpp
     src/core/Modeling.hpp src/core/Modeling.cpp
 )

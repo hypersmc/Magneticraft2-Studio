@@ -44,13 +44,14 @@ static QJsonObject partObject(const Part& part,QJsonObject original) {
     original["from"]=array(part.bounds.from);original["to"]=array(part.bounds.to);
     original["pivot"]=array(part.pivot);original["rotation"]=array(part.rotationDegrees);
     if(!part.texture.empty())original["texture"]=q(part.texture);else original.remove("texture");
-    QJsonObject faces;
+    QJsonObject faces=original.value("faces").toObject();
     constexpr const char* faceNames[]={"south","north","west","east","up","down"};
     for(int i=0;i<6;i++) {
         const auto& f=part.faces[std::size_t(i)];
-        QJsonObject uv{{"auto",f.automatic},{"rotate",f.quarterTurns}};
-        if(!f.enabled)uv["enabled"]=false;
-        if(!f.texture.empty())uv["texture"]=q(f.texture);
+        QJsonObject uv=faces.value(faceNames[i]).toObject();
+        uv["auto"]=f.automatic;uv["rotate"]=f.quarterTurns;
+        if(!f.enabled)uv["enabled"]=false;else uv.remove("enabled");
+        if(!f.texture.empty())uv["texture"]=q(f.texture);else uv.remove("texture");
         QJsonArray rect;for(double n:f.uv)rect.append(n);
         uv["uv"]=rect;
         faces[faceNames[i]]=uv;
@@ -104,7 +105,8 @@ static QJsonObject defaultSettings() {
 
 QJsonObject ProjectIO::encode(const Project& p,const QJsonObject& original) {
     QJsonObject result=original;
-    result["studioVersion"]=1;result["name"]=q(p.name);result["id"]=q(p.id);
+    result["studioVersion"]=CurrentVersion;result["targetRuntime"]=q(p.targetRuntime);
+    result["name"]=q(p.name);result["id"]=q(p.id);
     result["projectType"]=p.kind==ProjectKind::JavaBlock ? "java_block" : "multiblock";
     result["dimensions"]=array(p.dimensions);
     result["notes"]=q(p.notes);
@@ -177,14 +179,31 @@ bool ProjectIO::decode(const QByteArray& bytes,LoadResult& out,QString& error) {
     }
     try {
         const QJsonObject root=doc.object();
-        if(root.contains("structure")) {
+        // A versioned Studio file cannot be misclassified as a construction
+        // layout simply because an extension happens to contain "structure".
+        if(!root.contains("studioVersion") && !root.contains("dimensions") && root.contains("structure")) {
             out.project=importLegacy(root);
             QJsonObject settings=root.value("settings").toObject();
             settings.remove("replacewhenformed");
             out.original=QJsonObject{{"settings",settings}};
-            out.fromLegacy=true;return true;
+            out.fromLegacy=true;out.sourceVersion=0;error.clear();return true;
+        }
+        int version=1;
+        if(root.contains("studioVersion")){
+            const auto v=root.value("studioVersion");
+            if(!v.isDouble() || (v.toDouble()!=1.0 && v.toDouble()!=CurrentVersion))
+                throw std::invalid_argument("Unsupported Studio project version. Open it with a compatible Studio release.");
+            version=v.toInt();
         }
         Project p;
+        if(root.contains("targetRuntime")){
+            const auto target=root.value("targetRuntime");
+            if(!target.isString() || !findRuntimeProfile(target.toString().toStdString()))
+                throw std::invalid_argument("Unsupported target runtime profile. Install a Studio release that supports this target.");
+            p.targetRuntime=target.toString().toStdString();
+        }else if(version==CurrentVersion){
+            throw std::invalid_argument("Studio v2 project is missing targetRuntime.");
+        }
         const QString type=root.value("projectType").toString("multiblock");
         if(type=="java_block")p.kind=ProjectKind::JavaBlock;
         else if(type!="multiblock")throw std::invalid_argument("Unknown Studio project type");
@@ -234,7 +253,7 @@ bool ProjectIO::decode(const QByteArray& bytes,LoadResult& out,QString& error) {
             if(b.id.empty())b.id=nextPartId(p);
             p.parts.push_back(b);
         }
-        out.project=std::move(p);out.original=root;out.fromLegacy=false;
+        out.project=std::move(p);out.original=root;out.fromLegacy=false;out.sourceVersion=version;
         error.clear();return true;
     } catch (const std::exception& e) {error=QString::fromUtf8(e.what());return false;}
 }
@@ -252,6 +271,22 @@ static bool writeJson(const QString& filename,const QJsonObject& data,QString& e
     return true;
 }
 bool ProjectIO::write(const QString& filename,const Project& p,const QJsonObject& original,QString& error) {
+    if(!findRuntimeProfile(p.targetRuntime)){
+        error="Unsupported target runtime profile; project was not written.";return false;
+    }
+    // Never downgrade a future document even if the caller bypassed decode.
+    if(original.contains("studioVersion")){
+        const auto v=original.value("studioVersion");
+        if(!v.isDouble() || (v.toDouble()!=1.0 && v.toDouble()!=CurrentVersion)){
+            error="Unsupported Studio project version; project was not written.";return false;
+        }
+    }
+    if(original.contains("targetRuntime")){
+        const auto target=original.value("targetRuntime");
+        if(!target.isString() || !findRuntimeProfile(target.toString().toStdString())){
+            error="Unsupported original target runtime; project was not written.";return false;
+        }
+    }
     if(p.kind==ProjectKind::JavaBlock) {
         if(p.dimensions!=Dimensions{3,3,3}) {error="Java block project must have fixed 3 x 3 x 3 dimensions";return false;}
         for(const auto& part:p.parts)if(!javaBlockBoundsAllowed(part.bounds)) {
@@ -262,6 +297,7 @@ bool ProjectIO::write(const QString& filename,const Project& p,const QJsonObject
 }
 
 bool ProjectIO::exportJavaBlockModel(const QString& path,const Project& p,QString& error) {
+    if(!findRuntimeProfile(p.targetRuntime)){error="Unsupported target runtime profile";return false;}
     if(p.kind!=ProjectKind::JavaBlock){error="This project is a multiblock, not a Java block model";return false;}
     if(p.dimensions!=Dimensions{3,3,3}){error="Java block models require a 3 x 3 x 3 editing envelope";return false;}
     QJsonArray elements;
@@ -342,6 +378,7 @@ bool ProjectIO::exportJavaBlockModel(const QString& path,const Project& p,QStrin
 }
 
 bool ProjectIO::exportForgeDirectory(const QString& root,const Project& p,const QJsonObject& original,QString& error) {
+    if(!findRuntimeProfile(p.targetRuntime)){error="Unsupported target runtime profile";return false;}
     if(p.kind==ProjectKind::JavaBlock){error="Use Export Java Block Model for a Java block project";return false;}
     const auto [w,h,d]=p.dimensions;
     if(std::size_t(w)*std::size_t(h)*std::size_t(d)>150000) {

@@ -145,6 +145,19 @@ int main(int argc,char** argv){
         const double before=angle->value();find<QPushButton>(window,"AnimationPlay")->click();
         QTest::qWait(180);find<QPushButton>(window,"AnimationPlay")->click();
         require(angle->value()!=before,"stopped recipe incorrectly froze independent mechanical shaft preview");
+        // Unsupported saved machine definitions remain intact instead of
+        // being silently assigned to Primitive Grinder.
+        const QJsonObject unsupported{{"machine","steam_engine_integrated"},
+            {"manifest",QJsonObject{{"future_field",1}}},{"scene",QJsonObject{{"future_field",2}}},
+            {"extension",QJsonObject{{"keep",true}}}};
+        panel->setProject(project,unsupported);
+        require(machine->currentText()=="steam_engine_integrated","unsupported machine was remapped");
+        require(!panel->isEnabled() && panel->metadata()==unsupported,"unsupported animation was editable or lost");
+        VisualRuntimeDialog rawUnsupported(unsupported);
+        require(find<QComboBox>(rawUnsupported,"VisualMachine")->currentText()=="steam_engine_integrated",
+            "raw inspector remapped unsupported machine");
+        panel->setProject(project,after);
+        require(panel->isEnabled() && machine->currentText()=="bronze_forge_hammer","supported project did not unlock");
         Q_UNUSED(modal);
         std::cout<<"Native Animate item binding, key editing, invalid-edit rejection, empty item GPU rendering, stalled progress and project roundtrip: PASS\n";
         // No close/quit dialog: imported unsaved edits intentionally remain dirty.

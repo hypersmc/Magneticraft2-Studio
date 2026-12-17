@@ -28,7 +28,45 @@ int main(int argc,char**argv) {
     original.textures["textures/demo.png"]=png.toBase64().toStdString();
 
     QJsonObject payload=ProjectIO::encode(original);
+    assert(payload.value("studioVersion").toInt()==2);
+    assert(payload.value("targetRuntime").toString()==QString::fromStdString(DefaultRuntimeTarget));
     payload["pluginMetadata"]=QJsonObject{{"test",17}};
+    auto partsWithExtensions=payload.value("parts").toArray();
+    auto extendedPart=partsWithExtensions[0].toObject();
+    auto faces=extendedPart.value("faces").toObject();
+    auto south=faces.value("south").toObject();
+    south["futureMaterialProperty"]=42;
+    faces["south"]=south;
+    faces["customExtension"]=QJsonObject{{"test",true}};
+    extendedPart["faces"]=faces;
+    extendedPart["pluginPart"]=7;
+    partsWithExtensions[0]=extendedPart;
+    payload["parts"]=partsWithExtensions;
+    // Opening a v1 or pre-version project upgrades only when explicitly saved.
+    auto legacy=payload;legacy["studioVersion"]=1;legacy.remove("targetRuntime");
+    LoadResult migrated;
+    assert(ProjectIO::decode(QJsonDocument(legacy).toJson(),migrated,err));
+    assert(migrated.sourceVersion==1 && migrated.project.targetRuntime==DefaultRuntimeTarget);
+    assert(migrated.original==legacy);
+    const auto upgraded=ProjectIO::encode(migrated.project,migrated.original);
+    assert(upgraded.value("studioVersion").toInt()==2 && upgraded.value("targetRuntime")==payload.value("targetRuntime"));
+    legacy.remove("studioVersion");
+    assert(ProjectIO::decode(QJsonDocument(legacy).toJson(),migrated,err));
+    assert(migrated.sourceVersion==1);
+    // Future, malformed and unrecognized targets fail closed.
+    for(const QJsonValue& version : {QJsonValue(3),QJsonValue(-1),QJsonValue(1.5),QJsonValue("2"),QJsonValue(true),QJsonValue(QJsonValue::Null)}){
+        auto invalid=payload;invalid["studioVersion"]=version;
+        assert(!ProjectIO::decode(QJsonDocument(invalid).toJson(),migrated,err));
+        assert(err.contains("version"));
+    }
+    auto invalid=payload;invalid["targetRuntime"]="unknown-target";
+    assert(!ProjectIO::decode(QJsonDocument(invalid).toJson(),migrated,err));
+    invalid.remove("targetRuntime");
+    assert(!ProjectIO::decode(QJsonDocument(invalid).toJson(),migrated,err));
+    auto extension=payload;extension["structure"]=QJsonObject{{"note","unknown extension"}};
+    assert(ProjectIO::decode(QJsonDocument(extension).toJson(),migrated,err));
+    assert(!migrated.fromLegacy && migrated.sourceVersion==2);
+    assert(ProjectIO::encode(migrated.project,migrated.original).value("structure")==extension.value("structure"));
     bool ok=ProjectIO::decode(QJsonDocument(payload).toJson(),result,err);
     assert(ok && err.isEmpty());
     assert(result.project.parts.size()==original.parts.size());
@@ -46,9 +84,22 @@ int main(int argc,char**argv) {
     QJsonObject roundTrip=ProjectIO::encode(result.project,result.original);
     assert(roundTrip.value("pluginMetadata").toObject().value("test").toInt()==17);
     assert(roundTrip.value("parts").toArray().size()==payload.value("parts").toArray().size());
+    const auto restoredPart=roundTrip.value("parts").toArray()[0].toObject();
+    assert(restoredPart.value("pluginPart").toInt()==7);
+    assert(restoredPart.value("faces").toObject().value("south").toObject().value("futureMaterialProperty").toInt()==42);
+    assert(restoredPart.value("faces").toObject().value("customExtension")==faces.value("customExtension"));
     const auto source=QString(STUDIO_TEST_SOURCE_DIR)+"/samples/mechanical_ore_washer_north.json";
     ok=ProjectIO::read(source,result,err);assert(ok && result.project.dimensions[0]==3 && result.project.cells.size()>5);
     QTemporaryDir temp;assert(temp.isValid());
+    assert(result.fromLegacy && result.sourceVersion==0);
+    const QString untouched=temp.filePath("do-not-overwrite.json");
+    QFile sentinel(untouched);assert(sentinel.open(QIODevice::WriteOnly));assert(sentinel.write("untouched")==9);sentinel.close();
+    auto future=payload;future["studioVersion"]=3;
+    assert(!ProjectIO::write(untouched,original,future,err));
+    assert(sentinel.open(QIODevice::ReadOnly));assert(sentinel.readAll()=="untouched");sentinel.close();
+    auto unknown=original;unknown.targetRuntime="future-profile";
+    assert(!ProjectIO::write(untouched,unknown,{},err));
+    assert(!ProjectIO::exportForgeDirectory(temp.filePath("unknown"),unknown,{},err));
     ok=ProjectIO::write(temp.filePath("saved.mcraftstudio.json"),result.project,result.original,err);assert(ok);
     ok=ProjectIO::read(temp.filePath("saved.mcraftstudio.json"),result,err);assert(ok);
     ok=ProjectIO::exportForgeDirectory(temp.filePath("forge"),result.project,result.original,err);assert(ok);

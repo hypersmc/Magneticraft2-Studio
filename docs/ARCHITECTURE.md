@@ -16,4 +16,4 @@ Import/normalize -> edit -> validate -> deterministic compile -> review output m
 
 Coordinate conversion must be centralized and tested across all four facings. Animation and native mesh source use block units; legacy layout/voxel/interaction formats have their own conventions. Do not silently use one origin or facing convention for every format.
 
-This is an architectural direction, not a claim that the target types or compiler already exist.
+The runtime registry and schema-2 target persistence are implemented in v0.7-B. Other target document types, native geometry and the compiler are architectural directions, not implemented capabilities.

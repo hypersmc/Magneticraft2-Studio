@@ -18,6 +18,8 @@ static bool close(double a,double b){return std::abs(a-b)<1e-5;}
 int main(int argc,char** argv){
     QCoreApplication app(argc,argv);
     const QString root=QString(STUDIO_TEST_SOURCE_DIR)+"/tests/fixtures/animation-v1/";
+    assert(VisualTemplates::machines().size()==7);
+    assert(!VisualTemplates::machines().contains("steam_engine_integrated"));
     const QStringList machines={"bronze_mechanical_lathe","mechanical_sifter",
       "primitive_grinder","mechanical_ore_washer","bronze_stamp_mill","rotary_ore_classifier"};
     for(const QString& machine:machines){
@@ -61,6 +63,29 @@ int main(int argc,char** argv){
             const auto k=pose.value("mechanisms").toObject().value("sieve_drive").toObject();
             assert(!k.isEmpty());
             assert(close(k.value("stroke_z").toDouble(),0.12));
+            // Java's negative follower extension uses the exact same closure
+            // length with a reversed resting rod direction.
+            auto reverse=scene;auto mechanisms=reverse.value("mechanisms").toObject();
+            auto drive=mechanisms.value("sieve_drive").toObject();
+            drive["follower_side"]="negative";mechanisms["sieve_drive"]=drive;
+            reverse["mechanisms"]=mechanisms;
+            assert(VisualContract::validateScene(reverse,error));
+            const double length=drive.value("rod_length").toDouble();
+            const auto center=drive.value("center").toArray();
+            const double cy=center[1].toDouble(),cz=center[2].toDouble();
+            for(double angle:{0.,45.,90.,180.,270.,360.}){
+                angleValues["mechanical_input"]=angle;
+                const auto sample=VisualContract::sample(physical,reverse,angleValues,true,false,false,0,error);
+                assert(error.isEmpty());
+                const auto v=sample.value("mechanisms").toObject().value("sieve_drive").toObject();
+                const double pinY=v.value("pin_y").toDouble(),pinZ=v.value("pin_z").toDouble(),endZ=v.value("follower_z").toDouble();
+                assert(endZ<pinZ && close(std::hypot(pinY-cy,endZ-pinZ),length));
+                assert(close(v.value("stroke_z").toDouble(),endZ-(cz-length)));
+                const double rod=v.value("rod_angle_degrees").toDouble()*3.141592653589793/180.0;
+                assert(close(pinY-length*std::sin(rod),cy) && close(pinZ+length*std::cos(rod),endZ));
+            }
+            drive["follower_side"]="wrong";mechanisms["sieve_drive"]=drive;reverse["mechanisms"]=mechanisms;
+            assert(!VisualContract::validateScene(reverse,error));
         }
     }
     QJsonObject rootScene{
@@ -72,5 +97,10 @@ int main(int argc,char** argv){
     };
     QString error;
     assert(VisualContract::validateScene(rootScene,error));
+    const auto steam=QJsonDocument::fromJson(read(root+"machine_visuals/primitive_grinder.json")).object();
+    assert(!VisualContract::validateManifest(steam,"steam_engine_integrated",error));
+    assert(error.contains("native mesh"));
+    assert(!VisualContract::validateManifest(steam,"fictional_machine",error));
+    assert(error.contains("pinned Java runtime profile"));
     std::cout<<"Validated and losslessly round-tripped 6 real Java manifests and scenes\n";
 }

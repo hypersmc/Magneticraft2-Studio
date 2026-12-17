@@ -92,7 +92,9 @@ private:
     Vec3 selectedPartPivot_{};
     QTimer* timer_=nullptr;
     QElapsedTimer clock_;
-    QJsonObject manifest_,scene_;
+    QJsonObject manifest_,scene_,savedRuntime_;
+    bool runtimeLocked_=false;
+    QString runtimeLockReason_;
     QMap<QString,double> previewAngles_;
     std::shared_ptr<const RigAssets> assets_;
     QString selectedPartId_;

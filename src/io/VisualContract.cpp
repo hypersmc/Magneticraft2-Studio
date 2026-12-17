@@ -1,4 +1,5 @@
 #include "VisualContract.hpp"
+#include "core/RuntimeCapabilities.hpp"
 
 #include <QDir>
 #include <QFile>
@@ -58,8 +59,8 @@ bool condition(const QString& s){
 bool object(const QJsonObject& source,const QString& field){
     return source.contains(field)&&source.value(field).isObject();
 }
-bool integerOne(const QJsonObject& o,const QString& name){
-    return o.value(name).isDouble()&&o.value(name).toDouble()==1.0;
+bool currentVisualVersion(const QJsonObject& o,const QString& name){
+    return o.value(name).isDouble()&&o.value(name).toDouble()==defaultRuntimeProfile().visualFormatVersion;
 }
 QJsonArray triple(const QVector3D& v){return {double(v.x()),double(v.y()),double(v.z())};}
 bool writeFile(const QString& path,const QJsonObject& json,QString& error){
@@ -72,41 +73,13 @@ bool writeFile(const QString& path,const QJsonObject& json,QString& error){
     if(!file.commit())return fail(error,file.errorString());
     return true;
 }
-QMap<QString,QStringList> physicalAngles(){
-    return {
-        {"bronze_forge_hammer",{}},
-        {"bronze_mechanical_lathe",{"mechanical_input","spindle"}},
-        {"mechanical_sifter",{"mechanical_input"}},
-        {"primitive_grinder",{"mechanical_input"}},
-        {"mechanical_ore_washer",{"trommel"}},
-        {"bronze_stamp_mill",{"mechanical_input","output_shaft"}},
-        {"rotary_ore_classifier",{"drum"}}
-    };
+const MachineCapabilities* capabilities(const QString& machine){
+    return defaultRuntimeProfile().machine(machine.toStdString());
 }
-QMap<QString,QStringList> physicalIntegers(){
-    return {{"mechanical_sifter",{"sifter.wear_stage"}},
-            {"bronze_stamp_mill",{"stamp_mill.wear_stage"}},
-            {"rotary_ore_classifier",{"classifier.wear_stage"}}};
-}
-QMap<QString,QStringList> physicalScalars(){
-    return {{"bronze_forge_hammer",{"process"}}};
-}
-QMap<QString,QStringList> physicalItems(){
-    return {{"bronze_forge_hammer",{"workpiece","output"}}};
-}
-QStringList mandatory(const QString& machine){
-    if(machine=="bronze_forge_hammer")return {"workpiece"};
-    if(machine=="bronze_mechanical_lathe")return {"input_rotor","input_output_rotor"};
-    if(machine=="primitive_grinder")return {"input_axle","grinding_rotor"};
-    if(machine=="mechanical_ore_washer")return {"drum"};
-    if(machine=="rotary_ore_classifier")return {"drum_rear","drum_middle","drum_front"};
-    if(machine=="mechanical_sifter")return {"sieve_crank","sieve_rod","sieve_follower","sieve_carriage"};
-    if(machine=="bronze_stamp_mill")
-      return QString("gearbox_frame cross_bearing side_lower_mount input_coupler input_shaft input_spindle "
-          "input_bevel output_bevel lower_spindle lower_drive_shaft lower_shaft_tip lower_pulley "
-          "upper_pulley upper_shaft_start upper_shaft_zero upper_shaft_middle upper_shaft_end upper_shaft_tip")
-          .split(' ',Qt::SkipEmptyParts);
-    return {};
+QStringList strings(const std::vector<std::string>& values){
+    QStringList out;
+    for(const auto& v:values)out.append(QString::fromStdString(v));
+    return out;
 }
 QStringList stampHeads(){
     return QString("plate_left plate_middle plate_right cam_left cam_middle cam_right "
@@ -163,24 +136,24 @@ double estimatedBeltTiles(const QJsonObject& b){
 }
 }
 QStringList VisualContract::availableAngles(const QString& machine){
-    return physicalAngles().value(machine);
+    const auto* cap=capabilities(machine);
+    return cap?strings(cap->angles):QStringList{};
 }
 QStringList VisualContract::availableIntegers(const QString& machine){
-    return physicalIntegers().value(machine);
+    const auto* cap=capabilities(machine);
+    return cap?strings(cap->integers):QStringList{};
 }
 QStringList VisualContract::availableScalars(const QString& machine){
-    return physicalScalars().value(machine);
+    const auto* cap=capabilities(machine);
+    return cap?strings(cap->scalars):QStringList{};
 }
 QStringList VisualContract::availableItems(const QString& machine){
-    return physicalItems().value(machine);
+    const auto* cap=capabilities(machine);
+    return cap?strings(cap->items):QStringList{};
 }
 QStringList VisualContract::availableStates(const QString& machine){
-    if(!physicalAngles().contains(machine))return {};
-    QStringList result{"running","stopped"};
-    if(QStringList{"bronze_mechanical_lathe","mechanical_sifter","primitive_grinder",
-                   "rotary_ore_classifier"}.contains(machine))result<<"overloaded";
-    if(machine!="bronze_forge_hammer" && machine!="primitive_grinder")result<<"worn";
-    return result;
+    const auto* cap=capabilities(machine);
+    return cap?strings(cap->states):QStringList{};
 }
 bool VisualContract::parseObject(const QByteArray& bytes,QJsonObject& out,QString& error){
     if(bytes.size()>2*1024*1024)return fail(error,"JSON file exceeds 2 MiB");
@@ -194,7 +167,7 @@ bool VisualContract::validateManifest(const QJsonObject& m,const QString& machin
     error.clear();
     if(m.value("format").toString()!="magneticraft2:machine_visual")
         return fail(error,"Expected machine_visuals format magneticraft2:machine_visual");
-    if(!integerOne(m,"format_version"))return fail(error,"machine_visual format_version must be 1");
+    if(!currentVisualVersion(m,"format_version"))return fail(error,"machine_visual format_version must be 1");
     if(!str(m.value("animation"))||!resource(m.value("animation").toString()))
         return fail(error,"machine_visual animation must be a namespace:path");
     if(!object(m,"angle_channels")||!object(m,"integer_channels"))
@@ -210,8 +183,10 @@ bool VisualContract::validateManifest(const QJsonObject& m,const QString& machin
                 return fail(error,QString(field)+" has an invalid alias or source: "+it.key());
         }
     }
-    if(!physicalAngles().contains(machine))
-        return fail(error,"Machine ID is not implemented by a Java visual renderer: "+machine);
+    const auto* cap=capabilities(machine);
+    if(!cap)return fail(error,"Machine ID is not in the pinned Java runtime profile: "+machine);
+    if(!cap->animationSupported)
+        return fail(error,QString::fromStdString(cap->unsupportedReason));
     const auto angles=m.value("angle_channels").toObject();
     for(auto it=angles.begin();it!=angles.end();++it)
         if(!availableAngles(machine).contains(it.value().toString()))
@@ -233,7 +208,7 @@ bool VisualContract::validateScene(const QJsonObject& s,QString& error){
     error.clear();
     if(s.contains("format")&&s.value("format").toString()!="magneticraft2:visual_animation")
         return fail(error,"Unknown visual animation format");
-    if(!integerOne(s,"format_version"))return fail(error,"visual_animation format_version must be 1");
+    if(!currentVisualVersion(s,"format_version"))return fail(error,"visual_animation format_version must be 1");
     if(!object(s,"coordinate_system"))return fail(error,"Missing coordinate_system");
     const auto frame=s.value("coordinate_system").toObject();
     if(frame.value("units")!="blocks"||frame.value("origin")!="controller"||
@@ -407,6 +382,8 @@ bool VisualContract::validateScene(const QJsonObject& s,QString& error){
            radius<=0||radius>=length||
            !num(m.value("phase_degrees").isUndefined()?QJsonValue(0):m.value("phase_degrees"),3600))
             return fail(error,it.key()+": slider_crank needs 0 < radius < rod_length <= 16");
+        if(m.contains("follower_side")&&m.value("follower_side")!="positive"&&m.value("follower_side")!="negative")
+            return fail(error,it.key()+": follower_side must be positive or negative");
         if(!object(m,"parts"))return fail(error,it.key()+": missing mechanism parts");
         const auto roles=m.value("parts").toObject();
         for(const auto& role:{"crank","rod","follower","slider"}){
@@ -495,7 +472,7 @@ bool VisualContract::validatePair(const QString& machine,const QJsonObject& mani
             used|=input.value().toObject().value("module")==it.key();
         if(!used && warnings)warnings->append("Unused physical angle alias "+it.key()+"; Java still requires it");
     }
-    for(const auto& required:mandatory(machine))
+    for(const auto& required:strings(capabilities(machine)->requiredComponents))
         if(!components.contains(required))return fail(error,"Machine "+machine+" requires component "+required);
     if(machine=="bronze_forge_hammer" && !components.value("workpiece").toObject().value("item").isObject())
         return fail(error,"Forge Hammer requires a real item on workpiece; otherwise Java renders its fallback workpiece");
@@ -529,7 +506,7 @@ bool VisualContract::validatePair(const QString& machine,const QJsonObject& mani
         int heads=0;for(const auto& name:stampHeads())heads+=int(components.contains(name));
         if(heads!=0&&heads!=9)return fail(error,"Stamp Mill head set must contain all nine parts or none");
     }
-    if(machine!="bronze_stamp_mill" && !scene.value("belt_loops").toObject().isEmpty()
+    if(!capabilities(machine)->genericBelts && !scene.value("belt_loops").toObject().isEmpty()
        && warnings)
         warnings->append("Java renderer for "+machine+" does not currently render generic belt_loops");
     if(!scene.contains("format") && warnings)
@@ -555,12 +532,12 @@ bool VisualContract::exportPair(const QString& directory,const QString& machine,
     if(QFileInfo::exists(metadataPath)){
         QFile existing(metadataPath);QJsonObject metadata;
         if(!existing.open(QIODevice::ReadOnly)||!parseObject(existing.readAll(),metadata,error) ||
-           metadata.value("pack").toObject().value("pack_format").toInt(-1)!=15)
+           metadata.value("pack").toObject().value("pack_format").toInt(-1)!=defaultRuntimeProfile().resourcePackFormat)
             return fail(error,"Existing pack.mcmeta is not a Forge 1.20.1 format-15 pack; choose a new directory");
     }
     if(!writeFile(scenePath,scene,error)||!writeFile(manifestPath,manifest,error))return false;
     if(!QFileInfo::exists(metadataPath) && !writeFile(metadataPath,QJsonObject{{"pack",QJsonObject{
-          {"pack_format",15},{"description","MGC2 Studio machine presentation override"}}}},error))return false;
+          {"pack_format",defaultRuntimeProfile().resourcePackFormat},{"description","MGC2 Studio machine presentation override"}}}},error))return false;
     if(warnings)warnings->append("Presentation override only: referenced models/textures come from the installed mod and game. Test on the actual machine.");
     return true;
 }
@@ -679,11 +656,13 @@ QJsonObject VisualContract::sample(const QJsonObject& manifest,const QJsonObject
         const auto center=m.value("center").toArray();
         const double cy=center[1].toDouble(),cz=center[2].toDouble();
         const double lateral=r*std::cos(theta),pinY=cy+lateral,pinZ=cz+r*std::sin(theta);
-        const double followerZ=pinZ+std::sqrt(length*length-lateral*lateral);
+        const double side=m.value("follower_side")=="negative"?-1.0:1.0;
+        const double baseAngle=std::asin(lateral/length)*180.0/3.141592653589793;
+        const double followerZ=pinZ+side*std::sqrt(length*length-lateral*lateral);
         mechanisms[it.key()]=QJsonObject{
             {"crank_angle_degrees",angle},{"pin_y",pinY},{"pin_z",pinZ},
-            {"rod_angle_degrees",std::asin(lateral/length)*180.0/3.141592653589793},
-            {"follower_z",followerZ},{"stroke_z",followerZ-cz-length}};
+            {"rod_angle_degrees",side>0?baseAngle:180.0-baseAngle},
+            {"follower_z",followerZ},{"stroke_z",followerZ-(cz+side*length)}};
     }
     QJsonObject belts;
     const auto beltDefinitions=scene.value("belt_loops").toObject();

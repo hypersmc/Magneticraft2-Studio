@@ -7,8 +7,37 @@
 using namespace studio;
 static bool close(double a,double b) {return std::abs(a-b)<1e-8;}
 
-int main() {
+int main(int argc,char** argv) {
+    const auto& target=defaultRuntimeProfile();
+    // Machine-readable test-only catalog for the pinned mod manifest check.
+    if(argc==2 && std::string(argv[1])=="--dump-runtime-profile"){
+        std::cout<<"revision\t"<<target.modRevision<<"\n";
+        for(const auto& machine:target.machines){
+            const std::pair<const char*, const std::vector<std::string>*> bindings[] = {{"angle_channels",&machine.angles},
+                    {"integer_channels",&machine.integers}, {"scalar_channels",&machine.scalars},
+                    {"item_channels",&machine.items}};
+            for(const auto& binding : bindings){
+                std::cout<<machine.id<<"\t"<<binding.first;
+                for(const auto& channel:*binding.second)std::cout<<"\t"<<channel;
+                std::cout<<"\n";
+            }
+        }
+        return 0;
+    }
+    assert(findRuntimeProfile(DefaultRuntimeTarget)==&target);
+    assert(target.minecraftVersion=="1.20.1" && target.visualFormatVersion==1);
+    assert(target.nativeMeshFormat==1 && target.resourcePackFormat==15);
+    assert(target.machines.size()==9 && !target.machine("anything_else"));
+    assert(!findRuntimeProfile("unreviewed-target"));
+    const auto* hammer=target.machine("bronze_forge_hammer");
+    assert(hammer && hammer->animationSupported && hammer->angles.empty());
+    assert((hammer->items==std::vector<std::string>{"workpiece","output"}));
+    assert((hammer->scalars==std::vector<std::string>{"process"}));
+    assert(!target.machine("steam_engine")->animationSupported);
+    assert(!target.machine("steam_engine_integrated")->animationSupported);
+    assert(target.machine("steam_engine_integrated")->angles.size()==2);
     auto p=makeProject("My Giant Multiblock",{16,12,20});
+    assert(p.targetRuntime==target.id);
     assert(p.id=="my_giant_multiblock" && p.dimensions[2]==20);
     assert(p.cells.size()==1);
     setCell(p,{15,11,19},"Frame");

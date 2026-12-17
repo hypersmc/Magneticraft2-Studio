@@ -319,20 +319,33 @@ void AnimationWorkspace::setProject(const Project& p,const QJsonObject& saved){
     viewport_->clearRig();
     assets_.reset();
     previewAngles_.clear();
-    hasSavedRuntime_=saved.value("manifest").isObject() && saved.value("scene").isObject();
+    savedRuntime_=saved;
+    hasSavedRuntime_=saved.contains("manifest") || saved.contains("scene");
     QString machine=saved.value("machine").toString();
-    if(!VisualTemplates::machines().contains(machine))
+    if(machine.isEmpty() && !hasSavedRuntime_ && !saved.contains("machine"))
         machine=detectMachine(QString::fromStdString(p.name));
+    if(machine.isEmpty())machine="(unidentified saved machine)";
+    runtimeLocked_=!VisualTemplates::machines().contains(machine);
+    runtimeLockReason_.clear();
+    if(runtimeLocked_){
+        const auto* cap=defaultRuntimeProfile().machine(machine.toStdString());
+        runtimeLockReason_=cap?QString::fromStdString(cap->unsupportedReason):
+            "Machine is not supported by this Studio runtime profile: "+machine;
+    }
     {
         QSignalBlocker blocker(machine_);
+        machine_->clear();
+        machine_->addItems(VisualTemplates::machines());
+        if(runtimeLocked_)machine_->addItem(machine);
         machine_->setCurrentText(machine);
     }
     if(hasSavedRuntime_){
         manifest_=saved.value("manifest").toObject();
         scene_=saved.value("scene").toObject();
     }else{
+        manifest_={};scene_={};
         QString error;
-        if(!VisualTemplates::bundled(machine,manifest_,scene_,error))
+        if(!runtimeLocked_ && !VisualTemplates::bundled(machine,manifest_,scene_,error))
             status_->setText(error);
     }
     QSettings settings;
@@ -344,16 +357,18 @@ void AnimationWorkspace::setProject(const Project& p,const QJsonObject& saved){
         QFileInfo::exists(globalJar)?globalJar:
         QFileInfo::exists(globalFolder)?globalFolder:QString();
     vanillaPath_=settings.value("animation/minecraft-jar").toString();
-    setEnabled(kind_==ProjectKind::Multiblock);
+    setEnabled(kind_==ProjectKind::Multiblock && !runtimeLocked_);
+    viewport_->setRigVisible(active_ && kind_==ProjectKind::Multiblock && !runtimeLocked_);
     itemEditor_->resetPreview(machine);
     refreshComponents();refreshInputs();
     itemEditor_->setPreviewMetadata(saved.value("preview").toObject());
     if(kind_!=ProjectKind::Multiblock)
         status_->setText("Only Magneticraft2 multiblock projects can use the Forge visual animation runtime.");
-    if(active_)refreshAssets();
+    if(runtimeLocked_)status_->setText(runtimeLockReason_+". Saved animation preserved; editing and export disabled.");
+    if(active_ && !runtimeLocked_)refreshAssets();
 }
 void AnimationWorkspace::activate(bool visible){
-    active_=visible && kind_==ProjectKind::Multiblock;
+    active_=visible && kind_==ProjectKind::Multiblock && !runtimeLocked_;
     viewport_->setRigVisible(active_);
     if(!active_){
         stopPlayback();
@@ -396,10 +411,13 @@ void AnimationWorkspace::selectComponent(const QString& id){
     if(i>=0)component_->setCurrentIndex(i);
 }
 QJsonObject AnimationWorkspace::metadata() const{
-    QJsonObject out{{"machine",machine_->currentText()},
-                    {"manifest",manifest_},{"scene",scene_}};
+    if(runtimeLocked_)return savedRuntime_;
+    QJsonObject out=savedRuntime_;
+    out["machine"]=machine_->currentText();out["manifest"]=manifest_;out["scene"]=scene_;
     if(!sourcePath_.isEmpty())out["assetSource"]=sourcePath_;
-    out["preview"]=itemEditor_->previewMetadata();
+    auto preview=out.value("preview").toObject();
+    preview["items"]=itemEditor_->previewMetadata().value("items");
+    out["preview"]=preview;
     return out;
 }
 void AnimationWorkspace::refreshComponents(){
@@ -497,7 +515,7 @@ void AnimationWorkspace::refreshTrackControls(){
     bindPartButton_->setEnabled(!selectedPartId_.isEmpty()&&!component.contains("item"));
 }
 void AnimationWorkspace::inspectPose(){
-    if(!active_ || kind_!=ProjectKind::Multiblock)return;
+    if(!active_ || runtimeLocked_ || kind_!=ProjectKind::Multiblock)return;
     QString error;
     RigPose pose;
     for(const auto& channel:VisualContract::availableAngles(machine_->currentText()))
@@ -520,7 +538,7 @@ void AnimationWorkspace::inspectPose(){
 }
 void AnimationWorkspace::rebuildAuthoredGeometry(){
     authoredMeshes_.clear();
-    if(kind_!=ProjectKind::Multiblock)return;
+    if(kind_!=ProjectKind::Multiblock || runtimeLocked_)return;
     QMap<QString,double> restAngles;
     for(const auto& name:VisualContract::availableAngles(machine_->currentText()))
         restAngles[name]=0.0;
@@ -587,7 +605,7 @@ void AnimationWorkspace::publishRigModels(){
     viewport_->setRigModels(models,textures,belts);
 }
 void AnimationWorkspace::refreshAssets(bool force){
-    if(!active_)return;
+    if(!active_ || runtimeLocked_)return;
     if(sourcePath_.isEmpty() || !QFileInfo::exists(sourcePath_)){
         assets_.reset();
         publishRigModels(); // Authored Studio components still animate without a mod JAR.
@@ -618,6 +636,7 @@ void AnimationWorkspace::refreshAssets(bool force){
 }
 bool AnimationWorkspace::loadAssetSource(const QString& path,QString& error,bool remember){
     error.clear();
+    if(runtimeLocked_){error=runtimeLockReason_;return false;}
     if(!QFileInfo::exists(path)){
         error="The selected mod asset source does not exist: "+path;return false;
     }
@@ -681,7 +700,7 @@ void AnimationWorkspace::chooseVanillaJar(){
     refreshAssets(true);
 }
 void AnimationWorkspace::changeMachine(const QString& machine){
-    if(settingUi_)return;
+    if(settingUi_ || runtimeLocked_)return;
     if(hasSavedRuntime_){
         const auto answer=QMessageBox::warning(this,"Replace this project's animation?",
             "Changing machines replaces this project's current animation bindings and tracks. "
@@ -698,6 +717,7 @@ void AnimationWorkspace::changeMachine(const QString& machine){
         emit message(error);return;
     }
     manifest_=nextManifest;scene_=nextScene;acceptedMachine_=machine;
+    savedRuntime_.remove("preview");
     hasSavedRuntime_=true;
     assets_.reset();previewAngles_.clear();
     itemEditor_->resetPreview(machine);
@@ -835,6 +855,9 @@ void AnimationWorkspace::tick(){
     inspectPose();
 }
 void AnimationWorkspace::exportAnimationPack(){
+    if(runtimeLocked_){
+        QMessageBox::warning(this,"Unsupported animation target",runtimeLockReason_);return;
+    }
     // Authored cuboid rig meshes currently preview only: never export them as
     // though their model JSON existed in Minecraft.
     if(!authoredMeshes_.empty()){

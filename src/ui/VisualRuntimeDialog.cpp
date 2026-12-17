@@ -50,9 +50,10 @@ bool loadObject(QWidget* parent,QPlainTextEdit* destination,const QString& capti
 VisualRuntimeDialog::VisualRuntimeDialog(const QJsonObject& existing,QWidget* parent):QDialog(parent){
     setWindowTitle("MGC2 Studio — JSON Machine Visual Editor (runtime v1)");
     resize(1280,850);
-    const QString savedMachine=existing.value("machine").toString("primitive_grinder");
-    const bool hasSavedDefinition=existing.value("manifest").isObject() ||
-                                  existing.value("scene").isObject();
+    const bool hasSavedDefinition=existing.contains("manifest") || existing.contains("scene");
+    QString savedMachine=existing.value("machine").toString();
+    if(savedMachine.isEmpty())savedMachine=hasSavedDefinition||existing.contains("machine")?
+        "(unidentified saved machine)":"primitive_grinder";
     QJsonObject initialManifest=existing.value("manifest").toObject();
     QJsonObject initialScene=existing.value("scene").toObject();
     QString templateError;
@@ -64,6 +65,7 @@ VisualRuntimeDialog::VisualRuntimeDialog(const QJsonObject& existing,QWidget* pa
     top->addWidget(new QLabel("Java machine",this));
     machine_=new QComboBox(this);machine_->setObjectName("VisualMachine");
     machine_->addItems(VisualTemplates::machines());
+    if(!VisualTemplates::machines().contains(savedMachine))machine_->addItem(savedMachine);
     machine_->setCurrentText(savedMachine);
     activeMachine_=machine_->currentText();
     top->addWidget(machine_);

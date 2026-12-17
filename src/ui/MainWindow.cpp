@@ -1105,9 +1105,16 @@ void MainWindow::updateTitle(){
     setWindowTitle(QString("%1%2  —  Magneticraft2 Studio")
         .arg(q(project_.name),dirty_?" *":""));
     if(projectHeading_)projectHeading_->setText(q(project_.name)+(dirty_?"  •":""));
-    if(projectContext_)projectContext_->setText(filename_.isEmpty()
-        ? (project_.kind==ProjectKind::JavaBlock?"Unsaved Java block model":"Unsaved multiblock")
-        : "Project  ·  "+QFileInfo(filename_).fileName());
+    if(projectContext_){
+        projectContext_->setText(filename_.isEmpty()
+            ? (project_.kind==ProjectKind::JavaBlock?"Unsaved Java block model":"Unsaved multiblock")
+            : "Project  ·  "+QFileInfo(filename_).fileName());
+        const auto* target=findRuntimeProfile(project_.targetRuntime);
+        if(target){
+            projectContext_->setText(projectContext_->text()+"  ·  Forge "+q(target->minecraftVersion));
+            projectContext_->setToolTip("Pinned runtime: "+q(target->id)+"\nThis profile describes supported contracts, not the identity of a loaded asset JAR.");
+        }
+    }
     undoAction_->setEnabled(!undo_.empty());redoAction_->setEnabled(!redo_.empty());
 }
 void MainWindow::refreshAll(){

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "RuntimeCapabilities.hpp"
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -82,6 +83,7 @@ struct Project {
     std::vector<Motion> motions;
     std::string notes;
     bool omittedAirInSource = false;
+    std::string targetRuntime = DefaultRuntimeTarget;
 };
 enum class Direction { North, East, South, West };
 

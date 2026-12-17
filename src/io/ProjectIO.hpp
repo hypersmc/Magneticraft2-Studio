@@ -7,13 +7,15 @@ namespace studio {
 
 struct LoadResult {
     Project project;
-    // Keep unknown JSON fields intact when reading Studio v1 projects.
+    // Keep unknown JSON fields intact when reading supported Studio projects.
     QJsonObject original;
     bool fromLegacy = false;
+    int sourceVersion = 0; // 0 = legacy construction layout; 1 = pre-profile Studio
 };
 
 class ProjectIO {
 public:
+    static constexpr int CurrentVersion = 2;
     static bool read(const QString& filename, LoadResult& out, QString& error);
     static bool decode(const QByteArray& bytes, LoadResult& out, QString& error);
     static QJsonObject encode(const Project& p, const QJsonObject& original = {});

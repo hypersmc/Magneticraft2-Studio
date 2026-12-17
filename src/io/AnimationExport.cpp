@@ -49,6 +49,9 @@ bool AnimationExport::build(const Project& project, const QJsonObject& original,
                             QJsonObject& animation, QString& error) {
     error.clear();
     animation = {};
+    if (!findRuntimeProfile(project.targetRuntime)) {
+        error = "Unsupported target runtime profile."; return false;
+    }
     if (project.kind != ProjectKind::Multiblock) {
         error = "Animated multiblock export requires a multiblock project.";
         return false;
